@@ -275,7 +275,7 @@ async def help_cmd(ctx):
     await ctx.send(embed=exclusive)
     await ctx.send(embed=system)
 
-@bot.command(name="ملف", aliases=["profile", "بروفايل", "حساب"])
+@bot.command(name="ملف", aliases=["profile", "بروفايل"])
 async def profile(ctx, member: discord.Member = None):
     member = member or ctx.author
     data = get_user(member.id)
