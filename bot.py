@@ -223,8 +223,53 @@ from discord import app_commands
 
 # ... existing code ...
 
+# نظام الـ XP على الرسائل
+message_cooldowns = {}
+
 @bot.event
 async def on_ready():
+    print(f"✅ تم تشغيل البوت: {bot.user}")
+    await bot.change_presence(activity=discord.Game(name="mjrm | /start"))
+    try:
+        synced = await bot.tree.sync()
+        print(f"Synced {len(synced)} slash commands")
+    except Exception as e:
+        print(f"Failed to sync: {e}")
+
+@bot.event
+async def on_message(message):
+    if message.author.bot or not message.guild:
+        return
+    
+    # XP على الرسائل (كل 60 ثانية)
+    user_id = message.author.id
+    now = datetime.now().timestamp()
+    if user_id not in message_cooldowns or now - message_cooldowns[user_id] > 60:
+        message_cooldowns[user_id] = now
+        leveled, data = add_points(message.author, random.randint(5, 15), False)
+        if leveled:
+            embed = discord.Embed(
+                title="🎉 مستوى جديد!",
+                description=f"{message.author.mention} ارتقى إلى المستوى **{data['level']}**!\nالرتبة: {get_rank(data['points'])}",
+                color=discord.Color.gold()
+            )
+            embed.set_thumbnail(url=message.author.display_avatar.url)
+            await message.channel.send(embed=embed)
+    
+    await bot.process_commands(message)
+
+@bot.command(name="لفلات", aliases=["levels", "ranks"])
+async def levels_list(ctx):
+    data = load_data()
+    sorted_users = sorted(data.items(), key=lambda x: x[1]["points"], reverse=True)[:15]
+    embed = discord.Embed(title="🏆 قائمة اللفلات - السيرفر", color=discord.Color.gold())
+    desc = ""
+    for i, (uid, info) in enumerate(sorted_users, 1):
+        medal = ["🥇", "🥈", "🥉"][i-1] if i <= 3 else f"`{i}.`"
+        desc += f"{medal} **{info.get('name', 'مجهول')}** — مستوى {info['level']} ({info['points']} نقطة)\n"
+    embed.description = desc or "لا يوجد بيانات بعد"
+    embed.set_footer(text="mjrm bot • نظام اللفلات")
+    await ctx.send(embed=embed)
     print(f"✅ تم تشغيل البوت: {bot.user}")
     await bot.change_presence(activity=discord.Game(name="mjrm | /start"))
     try:
