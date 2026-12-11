@@ -2,6 +2,7 @@ import os
 import discord
 from discord.ext import commands
 from discord.ui import Button, View
+from discord import app_commands
 import random
 import asyncio
 import json
@@ -218,8 +219,39 @@ class SpeedView(View):
             await self.ctx.send(f"🎉 {self.author.mention} مستوى جديد: **{data['level']}**")
 
 # ==================== أوامر البوت ====================
+from discord import app_commands
+
+# ... existing code ...
+
 @bot.event
 async def on_ready():
+    print(f"✅ تم تشغيل البوت: {bot.user}")
+    await bot.change_presence(activity=discord.Game(name="mjrm | /start"))
+    try:
+        synced = await bot.tree.sync()
+        print(f"Synced {len(synced)} slash commands")
+    except Exception as e:
+        print(f"Failed to sync: {e}")
+
+@bot.tree.command(name="start", description="Start the games menu")
+async def slash_start(interaction: discord.Interaction):
+    embed = discord.Embed(title="🎮 mjrm Games", description="Choose a game or use the buttons", color=discord.Color.blue())
+    embed.add_field(name="Quick Games", value="/rps • /guess • /dice • /coin", inline=False)
+    embed.add_field(name="More", value="Type `!العاب` for Arabic menu", inline=False)
+    await interaction.response.send_message(embed=embed)
+
+@bot.tree.command(name="gaming", description="Show gaming status and quick start")
+async def slash_gaming(interaction: discord.Interaction):
+    embed = discord.Embed(title="🎮 Gaming Mode", description="mjrm bot is ready for games!", color=discord.Color.green())
+    embed.add_field(name="Commands", value="`/start` • `!مساعدة` • `!العاب`", inline=False)
+    await interaction.response.send_message(embed=embed)
+
+@bot.tree.command(name="help", description="Show help")
+async def slash_help(interaction: discord.Interaction):
+    embed = discord.Embed(title="mjrm bot Help", color=discord.Color.blue())
+    embed.add_field(name="Slash", value="/start /gaming /help", inline=False)
+    embed.add_field(name="Arabic", value="!العاب !مساعدة !حجرة !تخمين", inline=False)
+    await interaction.response.send_message(embed=embed)
     print(f"✅ تم تشغيل البوت: {bot.user}")
     await bot.change_presence(activity=discord.Game(name="mjrm Exclusive | !مساعدة"))
 
