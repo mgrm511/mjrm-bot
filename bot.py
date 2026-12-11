@@ -68,11 +68,13 @@ class MainMenu(View):
 
     @discord.ui.button(label="ألعاب فردية", style=discord.ButtonStyle.primary, emoji="🎮", row=0)
     async def solo(self, i: discord.Interaction, b: Button):
-        await i.response.edit_message(embed=discord.Embed(title="🎮 ألعاب فردية", description="قريباً المزيد", color=discord.Color.blue()), view=SoloMenu())
+        await i.response.defer()
+        await i.edit_original_response(embed=discord.Embed(title="🎮 ألعاب فردية", description="اختر لعبة", color=discord.Color.blue()), view=SoloMenu())
 
     @discord.ui.button(label="ألعاب جماعية", style=discord.ButtonStyle.success, emoji="👥", row=0)
     async def group(self, i: discord.Interaction, b: Button):
-        await i.response.edit_message(embed=discord.Embed(title="👥 ألعاب جماعية", description="اختر لعبة", color=discord.Color.green()), view=GroupMenu())
+        await i.response.defer()
+        await i.edit_original_response(embed=discord.Embed(title="👥 ألعاب جماعية", description="اختر لعبة", color=discord.Color.green()), view=GroupMenu())
 
     @discord.ui.button(label="اللفلات", style=discord.ButtonStyle.secondary, emoji="🏆", row=1)
     async def lvls(self, i: discord.Interaction, b: Button):
@@ -96,7 +98,8 @@ class SoloMenu(View):
         super().__init__(timeout=120)
     @discord.ui.button(label="حجرة ورقة مقص", emoji="🪨")
     async def rps(self, i, b):
-        await i.response.edit_message(embed=discord.Embed(title="حجرة ورقة مقص", description="اختر"), view=RPSView(i.user))
+        await i.response.defer()
+        await i.edit_original_response(embed=discord.Embed(title="حجرة ورقة مقص", description="اختر"), view=RPSView(i.user))
     @discord.ui.button(label="رجوع", style=discord.ButtonStyle.danger, emoji="↩️", row=1)
     async def back(self, i, b):
         await i.response.edit_message(embed=discord.Embed(title="🎮 mjrm", description="اختر"), view=MainMenu())
@@ -246,7 +249,13 @@ async def mafia(ctx):
     msg = await ctx.send(embed=e, view=view)
     view.message = msg
 
-@bot.command(name="مساعدة", aliases=["help"])
+@bot.command(name="ايقاف", aliases=["stop", "اوقف"])
+async def stop_games(ctx):
+    if ctx.channel.id in mafia_lobbies:
+        del mafia_lobbies[ctx.channel.id]
+        await ctx.send("تم إيقاف لوبي المافيا")
+    else:
+        await ctx.send("ما فيه لعبة شغالة حالياً في هذا الشات")
 async def helpc(ctx):
     e = discord.Embed(title="المساعدة", color=discord.Color.blue())
     e.add_field(name="القائمة", value="`/start` أو `!العاب`")
