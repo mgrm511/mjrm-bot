@@ -171,7 +171,7 @@ class RPSView(View):
         embed.add_field(name="اختيار البوت", value=bot_choice, inline=True)
         embed.add_field(name="النتيجة", value=result, inline=False)
         embed.add_field(name="النقاط", value=f"+{points} نقطة", inline=False)
-        embed.set_footer(text="mjrm bot • نظام النقاط الحصري")
+        embed.set_footer(text="mjrm bot")
         await interaction.response.edit_message(embed=embed, view=None)
         if leveled:
             await self.ctx.send(f"🎉 {self.author.mention} ارتقى للمستوى **{data['level']}**! الرتبة: {get_rank(data['points'])}")
@@ -223,8 +223,55 @@ async def on_ready():
     print(f"✅ تم تشغيل البوت: {bot.user}")
     await bot.change_presence(activity=discord.Game(name="mjrm Exclusive | !مساعدة"))
 
-@bot.command(name="مساعدة", aliases=["help", "اوامر", "العاب"])
+class GamesMenu(View):
+    def __init__(self):
+        super().__init__(timeout=120)
+
+    @discord.ui.button(label="حجرة", style=discord.ButtonStyle.secondary, emoji="🪨")
+    async def rps_btn(self, interaction: discord.Interaction, button: Button):
+        await interaction.response.send_message("اكتب `!حجرة` لبدء اللعبة", ephemeral=True)
+
+    @discord.ui.button(label="تخمين", style=discord.ButtonStyle.primary, emoji="🎯")
+    async def guess_btn(self, interaction: discord.Interaction, button: Button):
+        await interaction.response.send_message("اكتب `!تخمين` لبدء اللعبة", ephemeral=True)
+
+    @discord.ui.button(label="مافيا", style=discord.ButtonStyle.danger, emoji="🕵️")
+    async def mafia_btn(self, interaction: discord.Interaction, button: Button):
+        await interaction.response.send_message("اكتب `!مافيا` لبدء لعبة المافيا", ephemeral=True)
+
+    @discord.ui.button(label="مساعدة كاملة", style=discord.ButtonStyle.success, emoji="📋")
+    async def full_help(self, interaction: discord.Interaction, button: Button):
+        await interaction.response.send_message("اكتب `!مساعدة` لعرض كل الألعاب", ephemeral=True)
+
+@bot.command(name="العاب", aliases=["قائمة", "menu"])
+async def games_menu(ctx):
+    embed = discord.Embed(
+        title="🎮 قائمة ألعاب mjrm",
+        description="اضغط على الزر لمعرفة كيف تبدأ اللعبة\nأو اكتب الأمر مباشرة",
+        color=discord.Color.blue()
+    )
+    embed.add_field(name="ألعاب سريعة", value="🪨 حجرة • 🎯 تخمين • 🎲 نرد • 🪙 عملة", inline=False)
+    embed.add_field(name="ألعاب حصرية", value="⚡ أسرع • 🔢 رياضيات • 🔥 تحدي • 🕵️ مافيا", inline=False)
+    embed.set_footer(text="mjrm bot • اضغط الزر أو اكتب الأمر")
+    view = GamesMenu()
+    await ctx.send(embed=embed, view=view)
+
+@bot.command(name="مساعدة", aliases=["help", "اوامر"])
 async def help_cmd(ctx):
+    embed = discord.Embed(title="🎮 أوامر mjrm bot", color=discord.Color.blue())
+    embed.add_field(name="قائمة تفاعلية", value="`!العاب` أو `!قائمة`", inline=False)
+    embed.add_field(name="ألعاب", value="`!حجرة` `!تخمين` `!نرد` `!عملة` `!شنق` `!سؤال` `!مافيا` `!اسرع` `!رياضيات` `!تحدي`", inline=False)
+    embed.add_field(name="نظام", value="`!ملف` `!متصدرين` `!رتبة` `!يومية`", inline=False)
+    embed.set_footer(text="اضغط !العاب للقائمة بالأزرار")
+    await ctx.send(embed=embed)
+async def mafia_game(ctx):
+    embed = discord.Embed(
+        title="🕵️ لعبة المافيا",
+        description="لعبة مافيا جماعية (تحتاج 4 لاعبين على الأقل)\n\n**كيف تلعب:**\n1. اكتب `!مافيا انضم` للانضمام\n2. لما يكتمل العدد اكتب `!مافيا ابدأ`\n\n(النسخة الكاملة قيد التطوير - حالياً نسخة تجريبية)",
+        color=discord.Color.dark_red()
+    )
+    embed.set_footer(text="mjrm bot • لعبة جماعية")
+    await ctx.send(embed=embed)
     # ألعاب كلاسيكية
     classic = discord.Embed(
         title="🟦 الألعاب الكلاسيكية",
@@ -635,7 +682,7 @@ async def emoji_game(ctx):
 @bot.command(name="سلسلة", aliases=["chain", "كلمات"])
 async def word_chain(ctx):
     start = random.choice(arabic_words)
-    embed = discord.Embed(title="🔗 سلسلة الكلمات الحصرية", description=f"ابدأ بكلمة تبدأ بحرف **{start[-1]}**\nالكلمة الأولى: **{start}**", color=discord.Color.dark_magenta())
+    embed = discord.Embed(title="🔗 سلسلة الكلمات", description=f"ابدأ بكلمة تبدأ بحرف **{start[-1]}**\nالكلمة الأولى: **{start}**", color=discord.Color.dark_magenta())
     await ctx.send(embed=embed)
     current = start
     turns = 0
