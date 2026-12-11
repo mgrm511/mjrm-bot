@@ -1,7 +1,7 @@
 import os
 import discord
 from discord.ext import commands
-from discord.ui import Button, View, Select
+from discord.ui import Button, View
 from discord import app_commands
 import random
 import asyncio
@@ -18,9 +18,10 @@ intents.members = True
 
 bot = commands.Bot(command_prefix=["!", "/"], intents=intents, help_command=None)
 
-# ==================== نظام النقاط ====================
+# ==================== بيانات ====================
 DATA_FILE = "data.json"
 message_cooldowns = {}
+mafia_lobbies = {}  # channel_id: {players: [], host: , started: False}
 
 def load_data():
     if os.path.exists(DATA_FILE):
@@ -43,183 +44,214 @@ def get_user(user_id):
 def add_points(user, amount):
     data = load_data()
     uid = str(user.id)
-    user_data = get_user(user.id)
-    old_level = user_data["level"]
-    user_data["points"] += amount
-    user_data["games"] += 1
-    user_data["name"] = user.display_name
-    user_data["level"] = (user_data["points"] // 100) + 1
-    data[uid] = user_data
+    ud = get_user(user.id)
+    old = ud["level"]
+    ud["points"] += amount
+    ud["games"] += 1
+    ud["name"] = user.display_name
+    ud["level"] = (ud["points"] // 100) + 1
+    data[uid] = ud
     save_data(data)
-    return user_data["level"] > old_level, user_data
+    return ud["level"] > old, ud
 
-def get_rank(points):
-    if points >= 1500: return "👑 أسطورة"
-    if points >= 800: return "🔥 محترف"
-    if points >= 400: return "⚡ نشيط"
-    if points >= 150: return "🎯 مبتدئ"
+def get_rank(p):
+    if p >= 1500: return "👑 أسطورة"
+    if p >= 800: return "🔥 محترف"
+    if p >= 400: return "⚡ نشيط"
+    if p >= 150: return "🎯 مبتدئ"
     return "🌱 جديد"
 
-# ==================== القوائم التفاعلية ====================
+# ==================== القوائم ====================
 class MainMenu(View):
     def __init__(self):
-        super().__init__(timeout=180)
+        super().__init__(timeout=300)
 
-    @discord.ui.button(label="ألعاب كلاسيكية", style=discord.ButtonStyle.primary, emoji="🎮", row=0)
-    async def classic(self, interaction: discord.Interaction, button: Button):
-        view = ClassicGames()
-        embed = discord.Embed(title="🎮 الألعاب الكلاسيكية", description="اختر لعبة للبدء فوراً", color=discord.Color.blue())
-        await interaction.response.edit_message(embed=embed, view=view)
+    @discord.ui.button(label="ألعاب فردية", style=discord.ButtonStyle.primary, emoji="🎮", row=0)
+    async def solo(self, i: discord.Interaction, b: Button):
+        await i.response.edit_message(embed=discord.Embed(title="🎮 ألعاب فردية", description="قريباً المزيد", color=discord.Color.blue()), view=SoloMenu())
 
-    @discord.ui.button(label="ألعاب حصرية", style=discord.ButtonStyle.success, emoji="✨", row=0)
-    async def exclusive(self, interaction: discord.Interaction, button: Button):
-        view = ExclusiveGames()
-        embed = discord.Embed(title="✨ الألعاب الحصرية", description="اختر لعبة للبدء فوراً", color=discord.Color.gold())
-        await interaction.response.edit_message(embed=embed, view=view)
+    @discord.ui.button(label="ألعاب جماعية", style=discord.ButtonStyle.success, emoji="👥", row=0)
+    async def group(self, i: discord.Interaction, b: Button):
+        await i.response.edit_message(embed=discord.Embed(title="👥 ألعاب جماعية", description="اختر لعبة", color=discord.Color.green()), view=GroupMenu())
 
     @discord.ui.button(label="اللفلات", style=discord.ButtonStyle.secondary, emoji="🏆", row=1)
-    async def levels(self, interaction: discord.Interaction, button: Button):
+    async def lvls(self, i: discord.Interaction, b: Button):
         data = load_data()
-        sorted_users = sorted(data.items(), key=lambda x: x[1]["points"], reverse=True)[:10]
-        desc = ""
-        for i, (uid, info) in enumerate(sorted_users, 1):
-            medal = ["🥇", "🥈", "🥉"][i-1] if i <= 3 else f"{i}."
-            desc += f"{medal} **{info.get('name','مجهول')}** • مستوى {info['level']}\n"
-        embed = discord.Embed(title="🏆 قائمة اللفلات", description=desc or "لا يوجد بيانات", color=discord.Color.gold())
-        await interaction.response.edit_message(embed=embed, view=self)
+        top = sorted(data.items(), key=lambda x: x[1]["points"], reverse=True)[:10]
+        desc = "\n".join([f"{['🥇','🥈','🥉'][n] if n<3 else f'{n+1}.'} **{info.get('name','?')}** • Lv.{info['level']}" for n, (uid, info) in enumerate(top)])
+        await i.response.edit_message(embed=discord.Embed(title="🏆 اللفلات", description=desc or "فارغ", color=discord.Color.gold()), view=self)
 
     @discord.ui.button(label="ملفي", style=discord.ButtonStyle.secondary, emoji="📁", row=1)
-    async def profile(self, interaction: discord.Interaction, button: Button):
-        data = get_user(interaction.user.id)
-        embed = discord.Embed(title=f"ملف {interaction.user.display_name}", color=discord.Color.dark_gold())
-        embed.set_thumbnail(url=interaction.user.display_avatar.url)
-        embed.add_field(name="المستوى", value=str(data["level"]), inline=True)
-        embed.add_field(name="النقاط", value=str(data["points"]), inline=True)
-        embed.add_field(name="الرتبة", value=get_rank(data["points"]), inline=False)
-        await interaction.response.edit_message(embed=embed, view=self)
+    async def me(self, i: discord.Interaction, b: Button):
+        d = get_user(i.user.id)
+        e = discord.Embed(title=i.user.display_name, color=discord.Color.dark_gold())
+        e.set_thumbnail(url=i.user.display_avatar.url)
+        e.add_field(name="المستوى", value=d["level"])
+        e.add_field(name="النقاط", value=d["points"])
+        e.add_field(name="الرتبة", value=get_rank(d["points"]))
+        await i.response.edit_message(embed=e, view=self)
 
-class ClassicGames(View):
+class SoloMenu(View):
     def __init__(self):
         super().__init__(timeout=120)
-
-    @discord.ui.button(label="حجرة ورقة مقص", style=discord.ButtonStyle.secondary, emoji="🪨")
-    async def rps(self, interaction: discord.Interaction, button: Button):
-        view = RPSView(interaction.user)
-        embed = discord.Embed(title="حجرة ورقة مقص", description="اختر خيارك", color=discord.Color.blurple())
-        await interaction.response.edit_message(embed=embed, view=view)
-
-    @discord.ui.button(label="تخمين الرقم", style=discord.ButtonStyle.primary, emoji="🎯")
-    async def guess(self, interaction: discord.Interaction, button: Button):
-        await interaction.response.send_message("اكتب رقم بين 1 و 100 في الشات خلال 60 ثانية", ephemeral=True)
-        # يمكن توسيعها لاحقاً
-
+    @discord.ui.button(label="حجرة ورقة مقص", emoji="🪨")
+    async def rps(self, i, b):
+        await i.response.edit_message(embed=discord.Embed(title="حجرة ورقة مقص", description="اختر"), view=RPSView(i.user))
     @discord.ui.button(label="رجوع", style=discord.ButtonStyle.danger, emoji="↩️", row=1)
-    async def back(self, interaction: discord.Interaction, button: Button):
-        view = MainMenu()
-        embed = discord.Embed(title="🎮 mjrm bot", description="اختر القسم", color=discord.Color.blue())
-        await interaction.response.edit_message(embed=embed, view=view)
+    async def back(self, i, b):
+        await i.response.edit_message(embed=discord.Embed(title="🎮 mjrm", description="اختر"), view=MainMenu())
 
-class ExclusiveGames(View):
+class GroupMenu(View):
     def __init__(self):
         super().__init__(timeout=120)
-
-    @discord.ui.button(label="أسرع رد", style=discord.ButtonStyle.danger, emoji="⚡")
-    async def speed(self, interaction: discord.Interaction, button: Button):
-        await interaction.response.send_message("اكتب `!اسرع` لبدء اللعبة", ephemeral=True)
-
-    @discord.ui.button(label="تحدي", style=discord.ButtonStyle.primary, emoji="🔥")
-    async def challenge(self, interaction: discord.Interaction, button: Button):
-        await interaction.response.send_message("اكتب `!تحدي` لبدء التحدي", ephemeral=True)
-
+    @discord.ui.button(label="مافيا", style=discord.ButtonStyle.danger, emoji="🕵️")
+    async def mafia(self, i, b):
+        await i.response.send_message("اكتب `!مافيا` لفتح لوبي المافيا", ephemeral=True)
     @discord.ui.button(label="رجوع", style=discord.ButtonStyle.danger, emoji="↩️", row=1)
-    async def back(self, interaction: discord.Interaction, button: Button):
-        view = MainMenu()
-        embed = discord.Embed(title="🎮 mjrm bot", description="اختر القسم", color=discord.Color.blue())
-        await interaction.response.edit_message(embed=embed, view=view)
+    async def back(self, i, b):
+        await i.response.edit_message(embed=discord.Embed(title="🎮 mjrm", description="اختر"), view=MainMenu())
 
 class RPSView(View):
     def __init__(self, author):
-        super().__init__(timeout=30)
+        super().__init__(timeout=40)
         self.author = author
-
-    async def interaction_check(self, interaction):
-        return interaction.user == self.author
-
+    async def interaction_check(self, i):
+        return i.user == self.author
     @discord.ui.button(label="حجرة", emoji="🪨")
-    async def rock(self, interaction, button):
-        await self.play(interaction, "حجرة")
-
+    async def r(self, i, b): await self.end(i, "حجرة")
     @discord.ui.button(label="ورقة", emoji="📄")
-    async def paper(self, interaction, button):
-        await self.play(interaction, "ورقة")
-
+    async def p(self, i, b): await self.end(i, "ورقة")
     @discord.ui.button(label="مقص", emoji="✂️")
-    async def scissors(self, interaction, button):
-        await self.play(interaction, "مقص")
+    async def s(self, i, b): await self.end(i, "مقص")
+    async def end(self, i, c):
+        bc = random.choice(["حجرة","ورقة","مقص"])
+        win = (c=="حجرة" and bc=="مقص") or (c=="ورقة" and bc=="حجرة") or (c=="مقص" and bc=="ورقة")
+        res = "فزت" if win else ("تعادل" if c==bc else "خسرت")
+        pts = 20 if win else 8
+        add_points(i.user, pts)
+        e = discord.Embed(title=res, color=discord.Color.green() if win else discord.Color.red())
+        e.add_field(name="أنت", value=c)
+        e.add_field(name="البوت", value=bc)
+        e.add_field(name="نقاط", value=f"+{pts}")
+        await i.response.edit_message(embed=e, view=None)
 
-    async def play(self, interaction, choice):
-        bot_choice = random.choice(["حجرة", "ورقة", "مقص"])
-        if choice == bot_choice:
-            result = "تعادل"
-            color = discord.Color.gold()
-            pts = 10
-        elif (choice == "حجرة" and bot_choice == "مقص") or (choice == "ورقة" and bot_choice == "حجرة") or (choice == "مقص" and bot_choice == "ورقة"):
-            result = "فزت!"
-            color = discord.Color.green()
-            pts = 25
-        else:
-            result = "خسرت"
-            color = discord.Color.red()
-            pts = 5
-        add_points(interaction.user, pts)
-        embed = discord.Embed(title="النتيجة", color=color)
-        embed.add_field(name="أنت", value=choice, inline=True)
-        embed.add_field(name="البوت", value=bot_choice, inline=True)
-        embed.add_field(name="النتيجة", value=f"{result}\n+{pts} نقطة", inline=False)
-        await interaction.response.edit_message(embed=embed, view=None)
+# ==================== مافيا ====================
+class MafiaLobby(View):
+    def __init__(self, host, channel):
+        super().__init__(timeout=300)
+        self.host = host
+        self.channel = channel
+        self.players = [host]
+        mafia_lobbies[channel.id] = self
 
-# ==================== الأحداث ====================
+    @discord.ui.button(label="انضم", style=discord.ButtonStyle.success, emoji="➕")
+    async def join(self, i: discord.Interaction, b: Button):
+        if i.user in self.players:
+            await i.response.send_message("أنت منضم أصلاً", ephemeral=True)
+            return
+        if len(self.players) >= 12:
+            await i.response.send_message("اللعبة ممتلئة", ephemeral=True)
+            return
+        self.players.append(i.user)
+        await i.response.send_message(f"انضممت! العدد الآن: {len(self.players)}", ephemeral=True)
+        await self.update()
+
+    @discord.ui.button(label="ابدأ", style=discord.ButtonStyle.primary, emoji="▶️")
+    async def start(self, i: discord.Interaction, b: Button):
+        if i.user != self.host:
+            await i.response.send_message("فقط المضيف يقدر يبدأ", ephemeral=True)
+            return
+        if len(self.players) < 4:
+            await i.response.send_message("تحتاج 4 لاعبين على الأقل", ephemeral=True)
+            return
+        await i.response.send_message("اللعبة بدأت! تحقق من الرسائل الخاصة", ephemeral=True)
+        await self.begin_game()
+
+    async def update(self):
+        names = "\n".join([f"• {p.display_name}" for p in self.players])
+        e = discord.Embed(title="🕵️ لوبي المافيا", description=f"**اللاعبون ({len(self.players)}/12):**\n{names}\n\nالمضيف: {self.host.mention}", color=discord.Color.dark_red())
+        try:
+            await self.message.edit(embed=e, view=self)
+        except:
+            pass
+
+    async def begin_game(self):
+        roles = self.assign_roles()
+        for p, role in roles.items():
+            try:
+                await p.send(f"دورك في المافيا: **{role}**")
+            except:
+                await self.channel.send(f"{p.mention} ما قدرت أرسل لك الخاص، افتح الخاص")
+        await self.channel.send("🌙 **الليل حلّ**\nالمافيا اختاروا هدفكم في الخاص")
+        # نسخة مبسطة احترافية - يمكن توسيعها
+        await asyncio.sleep(30)
+        await self.channel.send("☀️ **النهار**\nصوتوا على من تريدون إعدامه")
+        del mafia_lobbies[self.channel.id]
+
+    def assign_roles(self):
+        players = self.players.copy()
+        random.shuffle(players)
+        n = len(players)
+        mafia_count = max(1, n // 4)
+        roles = {}
+        for i, p in enumerate(players):
+            if i < mafia_count:
+                roles[p] = "مافيا"
+            elif i == mafia_count:
+                roles[p] = "طبيب"
+            elif i == mafia_count + 1:
+                roles[p] = "محقق"
+            else:
+                roles[p] = "مواطن"
+        return roles
+
+# ==================== أحداث ====================
 @bot.event
 async def on_ready():
-    print(f"✅ {bot.user} جاهز")
-    await bot.change_presence(activity=discord.Game(name="/start أو !العاب"))
-    try:
-        await bot.tree.sync()
-    except:
-        pass
+    print(f"✅ {bot.user}")
+    await bot.change_presence(activity=discord.Game(name="/start"))
+    try: await bot.tree.sync()
+    except: pass
 
 @bot.event
-async def on_message(message):
-    if message.author.bot or not message.guild:
-        return
-    uid = message.author.id
+async def on_message(m):
+    if m.author.bot or not m.guild: return
+    uid = m.author.id
     now = datetime.now().timestamp()
-    if uid not in message_cooldowns or now - message_cooldowns[uid] > 45:
+    if uid not in message_cooldowns or now - message_cooldowns[uid] > 40:
         message_cooldowns[uid] = now
-        leveled, data = add_points(message.author, random.randint(4, 12))
+        leveled, d = add_points(m.author, random.randint(5, 12))
         if leveled:
-            await message.channel.send(f"🎉 {message.author.mention} وصل للمستوى **{data['level']}**!")
-    await bot.process_commands(message)
+            await m.channel.send(f"🎉 {m.author.mention} مستوى **{d['level']}**!")
+    await bot.process_commands(m)
 
-# ==================== الأوامر ====================
-@bot.tree.command(name="start", description="Open the main games menu")
-async def start(interaction: discord.Interaction):
-    embed = discord.Embed(title="🎮 mjrm bot", description="اختر القسم الذي تريده", color=discord.Color.blue())
-    embed.set_footer(text="اضغط على الأزرار للعب مباشرة")
-    await interaction.response.send_message(embed=embed, view=MainMenu())
+# ==================== أوامر ====================
+@bot.tree.command(name="start", description="Open main menu")
+async def slash_start(i: discord.Interaction):
+    e = discord.Embed(title="🎮 mjrm bot", description="اختر قسم", color=discord.Color.blue())
+    await i.response.send_message(embed=e, view=MainMenu())
 
-@bot.command(name="العاب", aliases=["start", "قائمة", "menu"])
-async def menu_cmd(ctx):
-    embed = discord.Embed(title="🎮 mjrm bot", description="اختر القسم الذي تريده", color=discord.Color.blue())
-    embed.set_footer(text="اضغط على الأزرار للعب مباشرة")
-    await ctx.send(embed=embed, view=MainMenu())
+@bot.command(name="العاب", aliases=["start", "قائمة"])
+async def menu(ctx):
+    e = discord.Embed(title="🎮 mjrm bot", description="اختر قسم", color=discord.Color.blue())
+    await ctx.send(embed=e, view=MainMenu())
+
+@bot.command(name="مافيا")
+async def mafia(ctx):
+    if ctx.channel.id in mafia_lobbies:
+        await ctx.send("فيه لوبي مفتوح أصلاً في هذا الشات")
+        return
+    view = MafiaLobby(ctx.author, ctx.channel)
+    e = discord.Embed(title="🕵️ لوبي المافيا", description=f"المضيف: {ctx.author.mention}\nاضغط انضم", color=discord.Color.dark_red())
+    msg = await ctx.send(embed=e, view=view)
+    view.message = msg
 
 @bot.command(name="مساعدة", aliases=["help"])
-async def help_cmd(ctx):
-    embed = discord.Embed(title="المساعدة", color=discord.Color.blue())
-    embed.add_field(name="القائمة الرئيسية", value="`/start` أو `!العاب`", inline=False)
-    embed.add_field(name="أوامر سريعة", value="`!حجرة` `!تخمين` `!لفلات` `!ملف`", inline=False)
-    await ctx.send(embed=embed)
+async def helpc(ctx):
+    e = discord.Embed(title="المساعدة", color=discord.Color.blue())
+    e.add_field(name="القائمة", value="`/start` أو `!العاب`")
+    e.add_field(name="مافيا", value="`!مافيا`")
+    await ctx.send(embed=e)
 
 if __name__ == "__main__":
     bot.run(TOKEN)
