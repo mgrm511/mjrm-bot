@@ -322,7 +322,7 @@ async def join_voice(ctx):
         await channel.connect()
     await ctx.send(f"دخلت {channel.name}")
 
-@bot.command(name="اطلع", aliases=["leave", "اطلع"])
+@bot.command(name="اطلع", aliases=["leave", "خروج"])
 async def leave_voice(ctx):
     if ctx.voice_client:
         await ctx.voice_client.disconnect()
@@ -338,4 +338,3 @@ async def help_cmd(ctx):
 
 if __name__ == "__main__":
     bot.run(TOKEN)
-
