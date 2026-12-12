@@ -241,7 +241,24 @@ class MafiaLobby(View):
 
 # ==================== أحداث ====================
 @bot.event
-async def on_ready():
+async def on_member_join(member):
+    # رسالة ترحيب في الشات
+    channel = discord.utils.get(member.guild.text_channels, name="عام") or member.guild.system_channel or member.guild.text_channels[0]
+    if channel:
+        embed = discord.Embed(
+            title=f"مرحباً {member.display_name}!",
+            description=f"أهلاً بك في السيرفر\nاكتب `/start` أو `!العاب` عشان تبدأ تلعب وتكسب نقاط",
+            color=discord.Color.green()
+        )
+        embed.set_thumbnail(url=member.display_avatar.url)
+        embed.set_footer(text="mjrm bot")
+        await channel.send(embed=embed)
+    
+    # رسالة خاصة (اختياري)
+    try:
+        await member.send(f"مرحباً {member.name}!\nاكتب `!العاب` في السيرفر عشان تشوف الألعاب وتبدأ تكسب لفلات.")
+    except:
+        pass
     print(f"✅ {bot.user} Online")
     await bot.change_presence(activity=discord.Activity(type=discord.ActivityType.playing, name="/start | !العاب"))
     try:
@@ -293,7 +310,25 @@ async def stop_cmd(ctx):
     else:
         await ctx.send("ما فيه لعبة شغالة هنا")
 
-@bot.command(name="مساعدة", aliases=["help"])
+@bot.command(name="ادخل", aliases=["join", "تعال"])
+async def join_voice(ctx):
+    if not ctx.author.voice:
+        await ctx.send("ادخل قناة صوتية أول")
+        return
+    channel = ctx.author.voice.channel
+    if ctx.voice_client:
+        await ctx.voice_client.move_to(channel)
+    else:
+        await channel.connect()
+    await ctx.send(f"دخلت {channel.name}")
+
+@bot.command(name="اطلع", aliases=["leave", "اطلع"])
+async def leave_voice(ctx):
+    if ctx.voice_client:
+        await ctx.voice_client.disconnect()
+        await ctx.send("طلعت من المايك")
+    else:
+        await ctx.send("أنا مو في مايك")
 async def help_cmd(ctx):
     e = discord.Embed(title="المساعدة", color=0x3498db)
     e.add_field(name="القائمة", value="`/start` أو `!العاب`", inline=False)
@@ -303,4 +338,3 @@ async def help_cmd(ctx):
 
 if __name__ == "__main__":
     bot.run(TOKEN)
-
