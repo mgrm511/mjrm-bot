@@ -8,6 +8,13 @@ import tempfile
 import logging
 import aiohttp
 from PIL import Image, ImageDraw, ImageFont
+
+try:
+    import arabic_reshaper
+    from bidi.algorithm import get_display as bidi_get_display
+except ImportError:
+    arabic_reshaper = None
+    bidi_get_display = None
 import discord
 from discord.ext import commands
 
@@ -121,6 +128,17 @@ def clear_game(channel_id: int, view: discord.ui.View | None = None) -> None:
         ACTIVE_GAMES.pop(channel_id, None)
 
 
+def prepare_card_text(value: object) -> str:
+    """Shape Arabic text and preserve mixed Arabic/English display in Pillow cards."""
+    text = str(value)
+    if arabic_reshaper is not None and bidi_get_display is not None:
+        try:
+            return bidi_get_display(arabic_reshaper.reshape(text))
+        except Exception:
+            logger.exception("تعذر تنسيق نص البطاقة؛ سيتم عرض النص الأصلي")
+    return text
+
+
 def get_font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
     font_paths = [
         "arialbd.ttf" if bold else "arial.ttf",
@@ -188,7 +206,7 @@ async def create_mjrm_member_card(
     draw.line((340, 103, 900, 103), fill=(255,255,255,65), width=2)
     draw.text((340, 130), headline[:34], font=get_font(52, True), fill=(255,255,255,255), stroke_width=1, stroke_fill=(0,0,0,100))
     name = getattr(member, "display_name", getattr(member, "name", "PLAYER"))
-    draw.text((344, 213), str(name)[:26], font=get_font(30, True), fill=(*accent,255))
+    draw.text((344, 213), prepare_card_text(str(name)[:26]), font=get_font(30, True), fill=(*accent,255))
     if detail:
         draw.rounded_rectangle((340, 270, 900, 320), radius=16, fill=(255,255,255,22), outline=(*accent,120), width=2)
         draw.text((360, 282), detail[:52], font=get_font(20, True), fill=(235,235,250,255))
@@ -254,7 +272,7 @@ async def create_role_card(member: discord.Member, role_key: str, session: aioht
     draw.text((240, 72), title_en, fill=accent_color, font=font_role)
 
     clean_name = "".join(c for c in member.display_name if ord(c) < 0x10000)[:22] or member.name[:22]
-    draw.text((240, 138), f"PLAYER: {clean_name}", fill=(255, 255, 255), font=font_player)
+    draw.text((240, 138), prepare_card_text(f"PLAYER: {clean_name}"), fill=(255, 255, 255), font=font_player)
 
     draw.rounded_rectangle(
         [240, 185, width - 35, 240],
@@ -324,7 +342,7 @@ async def create_welcome_card(member: discord.Member, session: aiohttp.ClientSes
     draw.line([(255, 64), (width - 40, 64)], fill=(255, 255, 255, 28), width=2)
 
     draw.text((255, 82), "WELCOME", fill=(255, 255, 255), font=font_welcome)
-    draw.text((255, 142), clean_name, fill=(129, 140, 248), font=font_user)
+    draw.text((255, 142), prepare_card_text(clean_name), fill=(129, 140, 248), font=font_user)
 
     draw.rounded_rectangle(
         [255, 195, width - 40, 255],
