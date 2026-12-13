@@ -1486,7 +1486,7 @@ async def on_member_join(member: discord.Member):
         card = await create_welcome_card(member, bot.http_session)
         embed = discord.Embed(
             title=f"🎉 أهلاً بك في {member.guild.name}!",
-            description=f"مرحباً {member.mention} في سيرفر **{member.guild.name}**!\nاستمتع بالألعاب عبر أمر `/games`.",
+        f"مرحباً {member.mention} في سيرفر **{member.guild.name}**!",
             color=discord.Color.blurple(),
         )
         embed.set_image(url="attachment://mjrm_welcome.png")
