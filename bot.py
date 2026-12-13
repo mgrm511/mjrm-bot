@@ -8,7 +8,14 @@ from PIL import Image, ImageDraw, ImageFont
 import discord
 from discord.ext import commands
 
+try:
+    from dotenv import load_dotenv
+    load_dotenv()
+except ImportError:
+    pass
+
 DATA_FILE = "scores.json"
+ACTIVE_GAMES: dict[int, dict] = {}
 
 
 def load_scores() -> dict:
@@ -33,6 +40,22 @@ def add_points(user_id: int, amount: int) -> int:
     scores[uid] = max(0, int(scores.get(uid, 0)) + amount)
     save_scores(scores)
     return scores[uid]
+
+
+def register_game(channel_id: int, host_id: int, name: str, view: discord.ui.View) -> None:
+    ACTIVE_GAMES[channel_id] = {
+        "host_id": host_id,
+        "name": name,
+        "view": view,
+    }
+
+
+def clear_game(channel_id: int, view: discord.ui.View | None = None) -> None:
+    current = ACTIVE_GAMES.get(channel_id)
+    if not current:
+        return
+    if view is None or current.get("view") is view:
+        ACTIVE_GAMES.pop(channel_id, None)
 
 
 ROLE_VISUALS = {
@@ -132,20 +155,38 @@ async def create_role_card(member: discord.Member, role_key: str) -> discord.Fil
     return discord.File(fp=buf, filename="mjrm_role_card.png")
 
 
-class RPSChallengeView(discord.ui.View):
-    def __init__(self, p1: discord.Member, p2: discord.Member | None):
-        super().__init__(timeout=60)
-        self.p1 = p1
-        self.p2 = p2
-        self.choices: dict[int, str] = {}
-        self.finished = False
+class BaseGameView(discord.ui.View):
+    def __init__(self, *, timeout: float | None = 180, channel_id: int | None = None):
+        super().__init__(timeout=timeout)
+        self.channel_id = channel_id
+        self.force_closed = False
 
     def disable_all(self):
         for item in self.children:
             item.disabled = True
 
+    def close_by_command(self):
+        self.force_closed = True
+        self.disable_all()
+        self.stop()
+
+    async def on_timeout(self):
+        self.disable_all()
+        if self.channel_id:
+            clear_game(self.channel_id, self)
+
+
+# ===================== 1. حجرة ورقة مقص =====================
+class RPSChallengeView(BaseGameView):
+    def __init__(self, p1: discord.Member, p2: discord.Member | None, channel_id: int):
+        super().__init__(timeout=60, channel_id=channel_id)
+        self.p1 = p1
+        self.p2 = p2
+        self.choices: dict[int, str] = {}
+        self.finished = False
+
     async def handle_choice(self, interaction: discord.Interaction, choice: str):
-        if self.finished:
+        if self.finished or self.force_closed:
             await interaction.response.send_message("⏳ انتهت هذه الجولة!", ephemeral=True)
             return
 
@@ -160,8 +201,9 @@ class RPSChallengeView(discord.ui.View):
             res, col = self.evaluate(choice, bc, self.p1.display_name, "البوت 🤖", self.p1.id, None)
             self.finished = True
             self.disable_all()
+            clear_game(self.channel_id, self)
             embed = discord.Embed(
-                title="🎮 Mjrm Games | حجرة ورقة مقص",
+                title="✂️ Mjrm Games | حجرة ورقة مقص",
                 description=f"**{self.p1.display_name}**: `{choice}`\n**البوت 🤖**: `{bc}`\n\n{res}",
                 color=col,
             )
@@ -181,6 +223,7 @@ class RPSChallengeView(discord.ui.View):
                 res, col = self.evaluate(c1, c2, self.p1.display_name, self.p2.display_name, self.p1.id, self.p2.id)
                 self.finished = True
                 self.disable_all()
+                clear_game(self.channel_id, self)
                 embed = discord.Embed(
                     title="⚔️ Mjrm Games | تحدي",
                     description=f"**{self.p1.display_name}**: `{c1}`\n**{self.p2.display_name}**: `{c2}`\n\n{res}",
@@ -210,6 +253,7 @@ class RPSChallengeView(discord.ui.View):
         await self.handle_choice(interaction, "مقص")
 
 
+# ===================== 2. لعبة إكس أو (XO) =====================
 class XOButton(discord.ui.Button):
     def __init__(self, row: int, col: int):
         super().__init__(label="➖", style=discord.ButtonStyle.secondary, row=row)
@@ -218,7 +262,7 @@ class XOButton(discord.ui.Button):
 
     async def callback(self, interaction: discord.Interaction):
         view: XOView = self.view
-        if view.finished:
+        if view.finished or view.force_closed:
             await interaction.response.send_message("⏳ انتهت اللعبة!", ephemeral=True)
             return
         if interaction.user.id != view.turn_id or view.board[self.r][self.c] != "":
@@ -257,9 +301,9 @@ class XOButton(discord.ui.Button):
             await interaction.response.edit_message(content=f"🎮 **الدور الآن على: {next_player.mention}**", view=view)
 
 
-class XOView(discord.ui.View):
-    def __init__(self, p1: discord.Member, p2: discord.Member | None):
-        super().__init__(timeout=120)
+class XOView(BaseGameView):
+    def __init__(self, p1: discord.Member, p2: discord.Member | None, channel_id: int):
+        super().__init__(timeout=120, channel_id=channel_id)
         self.p1 = p1
         self.p2 = p2
         self.turn_id = p1.id
@@ -300,8 +344,8 @@ class XOView(discord.ui.View):
 
     async def end_game(self, interaction: discord.Interaction, winner: str):
         self.finished = True
-        for item in self.children:
-            item.disabled = True
+        self.disable_all()
+        clear_game(self.channel_id, self)
         if winner == "X":
             msg = f"🏆 **فاز {self.p1.mention}!** (+35 نقطة، رصيده: `{add_points(self.p1.id, 35)}`)"
         elif winner == "O":
@@ -317,6 +361,7 @@ class XOView(discord.ui.View):
         await interaction.response.edit_message(content=msg, view=self)
 
 
+# ===================== 3. تخمين الرقم =====================
 class GuessButton(discord.ui.Button):
     def __init__(self, num: int):
         super().__init__(label=str(num), style=discord.ButtonStyle.secondary, row=(num - 1) // 5)
@@ -324,7 +369,7 @@ class GuessButton(discord.ui.Button):
 
     async def callback(self, interaction: discord.Interaction):
         view: GuessView = self.view
-        if view.finished:
+        if view.finished or view.force_closed:
             await interaction.response.send_message("⏳ انتهت الجولة!", ephemeral=True)
             return
         if interaction.user.id != view.author_id:
@@ -333,8 +378,8 @@ class GuessButton(discord.ui.Button):
 
         if self.num == view.secret:
             view.finished = True
-            for item in view.children:
-                item.disabled = True
+            view.disable_all()
+            clear_game(view.channel_id, view)
             self.style = discord.ButtonStyle.success
             await interaction.response.edit_message(
                 content=f"🎯 **صحيح! الرقم `{view.secret}`.** (+25 نقطة، رصيدك: `{add_points(interaction.user.id, 25)}`)",
@@ -346,8 +391,8 @@ class GuessButton(discord.ui.Button):
             self.style = discord.ButtonStyle.danger
             if view.attempts <= 0:
                 view.finished = True
-                for item in view.children:
-                    item.disabled = True
+                view.disable_all()
+                clear_game(view.channel_id, view)
                 await interaction.response.edit_message(
                     content=f"❌ **انتهت المحاولات!** الرقم كان `{view.secret}`.",
                     view=view,
@@ -360,9 +405,9 @@ class GuessButton(discord.ui.Button):
                 )
 
 
-class GuessView(discord.ui.View):
-    def __init__(self, author_id: int):
-        super().__init__(timeout=60)
+class GuessView(BaseGameView):
+    def __init__(self, author_id: int, channel_id: int):
+        super().__init__(timeout=60, channel_id=channel_id)
         self.author_id = author_id
         self.secret = random.randint(1, 10)
         self.attempts = 3
@@ -371,9 +416,10 @@ class GuessView(discord.ui.View):
             self.add_item(GuessButton(n))
 
 
-class WYRView(discord.ui.View):
-    def __init__(self, q1: str, q2: str):
-        super().__init__(timeout=300)
+# ===================== 4. لو خيروك =====================
+class WYRView(BaseGameView):
+    def __init__(self, q1: str, q2: str, channel_id: int):
+        super().__init__(timeout=300, channel_id=channel_id)
         self.q1 = q1
         self.q2 = q2
         self.v1: set[int] = set()
@@ -387,24 +433,32 @@ class WYRView(discord.ui.View):
         embed = discord.Embed(title="🤔 Mjrm Games | لو خيروك...", color=discord.Color.blurple())
         embed.add_field(name="1️⃣ الخيار الأول", value=f"**{self.q1}** (`{p1}%` | {c1} صوت)", inline=False)
         embed.add_field(name="2️⃣ الخيار الثاني", value=f"**{self.q2}** (`{p2}%` | {c2} صوت)", inline=False)
+        embed.set_footer(text="لإنهاء اللعبة اكتب /endgame")
         return embed
 
     @discord.ui.button(label="الخيار الأول", emoji="1️⃣", style=discord.ButtonStyle.primary)
     async def opt1(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if self.force_closed:
+            await interaction.response.send_message("⏳ تم إغلاق التصويت!", ephemeral=True)
+            return
         self.v2.discard(interaction.user.id)
         self.v1.add(interaction.user.id)
         await interaction.response.edit_message(embed=self.build_embed(), view=self)
 
     @discord.ui.button(label="الخيار الثاني", emoji="2️⃣", style=discord.ButtonStyle.success)
     async def opt2(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if self.force_closed:
+            await interaction.response.send_message("⏳ تم إغلاق التصويت!", ephemeral=True)
+            return
         self.v1.discard(interaction.user.id)
         self.v2.add(interaction.user.id)
         await interaction.response.edit_message(embed=self.build_embed(), view=self)
 
 
-class RouletteView(discord.ui.View):
-    def __init__(self, author_id: int):
-        super().__init__(timeout=60)
+# ===================== 5. عجلة الحظ =====================
+class RouletteView(BaseGameView):
+    def __init__(self, author_id: int, channel_id: int):
+        super().__init__(timeout=60, channel_id=channel_id)
         self.author_id = author_id
         self.spun = False
 
@@ -413,8 +467,8 @@ class RouletteView(discord.ui.View):
         if interaction.user.id != self.author_id:
             await interaction.response.send_message("❌ ليست لك!", ephemeral=True)
             return
-        if self.spun:
-            await interaction.response.send_message("⚠️ لقد لفيت العجلة بالفعل!", ephemeral=True)
+        if self.spun or self.force_closed:
+            await interaction.response.send_message("⚠️ انتهت هذه الجولة!", ephemeral=True)
             return
 
         self.spun = True
@@ -428,14 +482,16 @@ class RouletteView(discord.ui.View):
         )
         button.disabled = True
         button.label = "تم"
+        clear_game(self.channel_id, self)
         embed = discord.Embed(
-            title="🎰 Mjrm Games | روليت",
+            title="🎰 Mjrm Games | روليت الحظ",
             description=f"{txt}\n💰 رصيدك: **{add_points(interaction.user.id, pts)}**",
             color=col,
         )
         await interaction.response.edit_message(embed=embed, view=self)
 
 
+# ===================== 6. لعبة المافيا بالصور =====================
 ROLE_INFO = {
     "مافيا": ("🔪 مافيا (Mafia)", "اقضِ على المواطنين سراً في الليل!"),
     "طبيب": ("💉 طبيب (Doctor)", "احمِ لاعباً كل ليلة من المافيا!"),
@@ -463,7 +519,7 @@ class MafiaNightSelect(discord.ui.Select):
         if interaction.user.id != self.actor_id:
             await interaction.response.send_message("❌ هذه القائمة ليست لك!", ephemeral=True)
             return
-        if self.game.phase != "night" or self.game.night_resolved:
+        if self.game.force_closed or self.game.game_over or self.game.phase != "night" or self.game.night_resolved:
             await interaction.response.send_message("⏳ انتهى وقت الليل!", ephemeral=True)
             return
 
@@ -521,7 +577,7 @@ class MafiaDayVoteSelect(discord.ui.Select):
 
     async def callback(self, interaction: discord.Interaction):
         uid = interaction.user.id
-        if self.game.phase != "day" or self.game.day_resolved:
+        if self.game.force_closed or self.game.game_over or self.game.phase != "day" or self.game.day_resolved:
             await interaction.response.send_message("⏳ انتهى وقت التصويت!", ephemeral=True)
             return
         if uid not in self.game.alive or uid in self.game.day_votes:
@@ -540,15 +596,15 @@ class MafiaDayVoteSelect(discord.ui.Select):
             await self.game.resolve_day_votes()
 
 
-class MafiaDayVoteView(discord.ui.View):
-    def __init__(self, game: "MafiaGameView"):
-        super().__init__(timeout=90)
+class MafiaDayVoteView(BaseGameView):
+    def __init__(self, game: "MafiaGameView", channel_id: int):
+        super().__init__(timeout=90, channel_id=channel_id)
         self.add_item(MafiaDayVoteSelect(game))
 
 
-class MafiaGameView(discord.ui.View):
-    def __init__(self, host: discord.Member, players: dict[int, discord.Member]):
-        super().__init__(timeout=600)
+class MafiaGameView(BaseGameView):
+    def __init__(self, host: discord.Member, players: dict[int, discord.Member], channel_id: int):
+        super().__init__(timeout=600, channel_id=channel_id)
         self.host = host
         self.all_players = dict(players)
         self.alive = dict(players)
@@ -579,12 +635,8 @@ class MafiaGameView(discord.ui.View):
             self.roles[pids[idx]] = "مواطن"
             idx += 1
 
-    def disable_all(self):
-        for item in self.children:
-            item.disabled = True
-
     async def check_night_complete(self):
-        if self.night_resolved or self.game_over:
+        if self.night_resolved or self.game_over or self.force_closed:
             return
         needed = {
             key
@@ -596,7 +648,7 @@ class MafiaGameView(discord.ui.View):
             await self.resolve_night()
 
     async def resolve_night(self):
-        if not self.channel:
+        if not self.channel or self.force_closed:
             return
         kid = self.night_actions.get("kill")
         sid = self.night_actions.get("save")
@@ -622,10 +674,12 @@ class MafiaGameView(discord.ui.View):
             description=f"**الأحياء:** {alive_mentions}",
             color=discord.Color.orange(),
         )
-        await self.channel.send(embed=embed, view=MafiaDayVoteView(self))
+        day_view = MafiaDayVoteView(self, self.channel_id)
+        register_game(self.channel_id, self.host.id, "المافيا", day_view)
+        await self.channel.send(embed=embed, view=day_view)
 
     async def resolve_day_votes(self):
-        if not self.channel or self.game_over:
+        if not self.channel or self.game_over or self.force_closed:
             return
         counts: dict[str, int] = {}
         for choice in self.day_votes.values():
@@ -652,9 +706,10 @@ class MafiaGameView(discord.ui.View):
         self.phase = "night"
         self.night_actions = {}
         self.night_resolved = False
+        register_game(self.channel_id, self.host.id, "المافيا", self)
         embed = discord.Embed(
             title=f"🌙 حلّ الليل — الجولة {self.round_num}",
-            description="نفذوا مهامكم الليلية بالأسفل!",
+            description="نفذوا مهامكم الليلية بالأسفل! (أو `/endgame` لإنهاء اللعبة)",
             color=discord.Color.dark_blue(),
         )
         await self.channel.send(embed=embed, view=self)
@@ -668,6 +723,7 @@ class MafiaGameView(discord.ui.View):
         if not mafias:
             self.game_over = True
             self.disable_all()
+            clear_game(self.channel_id)
             for pid, role in self.roles.items():
                 if role != "مافيا":
                     add_points(pid, 60)
@@ -683,6 +739,7 @@ class MafiaGameView(discord.ui.View):
         if len(mafias) >= len(citizens):
             self.game_over = True
             self.disable_all()
+            clear_game(self.channel_id)
             for pid, role in self.roles.items():
                 if role == "مافيا":
                     add_points(pid, 90)
@@ -712,7 +769,7 @@ class MafiaGameView(discord.ui.View):
     @discord.ui.button(label="مهمتي الليلية", emoji="🌙", style=discord.ButtonStyle.danger)
     async def night_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
         uid = interaction.user.id
-        if self.game_over or self.phase != "night" or uid not in self.alive:
+        if self.force_closed or self.game_over or self.phase != "night" or uid not in self.alive:
             await interaction.response.send_message("⚠️ غير متاح الآن!", ephemeral=True)
             return
 
@@ -735,9 +792,9 @@ class MafiaGameView(discord.ui.View):
         )
 
 
-class MafiaLobbyView(discord.ui.View):
-    def __init__(self, host: discord.Member):
-        super().__init__(timeout=240)
+class MafiaLobbyView(BaseGameView):
+    def __init__(self, host: discord.Member, channel_id: int):
+        super().__init__(timeout=240, channel_id=channel_id)
         self.host = host
         self.players: dict[int, discord.Member] = {host.id: host}
         self.started = False
@@ -750,24 +807,26 @@ class MafiaLobbyView(discord.ui.View):
             color=discord.Color.dark_red(),
         )
         embed.add_field(name=f"👥 اللاعبون ({len(self.players)}/12)", value=names)
+        embed.set_footer(text=f"المنظم: {self.host.display_name} • لإغلاق اللعبة: /endgame")
         return embed
 
     @discord.ui.button(label="انضمام", emoji="➕", style=discord.ButtonStyle.success)
     async def join_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
-        if self.started or interaction.user.id in self.players or len(self.players) >= 12:
-            await interaction.response.send_message("⚠️ مسجل بالفعل أو الغرفة ممتلئة!", ephemeral=True)
+        if self.force_closed or self.started or interaction.user.id in self.players or len(self.players) >= 12:
+            await interaction.response.send_message("⚠️ مسجل بالفعل أو الغرفة مغلقة/ممتلئة!", ephemeral=True)
             return
         self.players[interaction.user.id] = interaction.user
         await interaction.response.edit_message(embed=self.build_embed(), view=self)
 
     @discord.ui.button(label="بدء المافيا", emoji="🔥", style=discord.ButtonStyle.danger)
     async def start_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
-        if interaction.user.id != self.host.id or len(self.players) < 4:
+        if self.force_closed or interaction.user.id != self.host.id or len(self.players) < 4:
             await interaction.response.send_message("⚠️ تحتاج 4 لاعبين على الأقل وأن تكون المنظم!", ephemeral=True)
             return
         self.started = True
-        gv = MafiaGameView(self.host, self.players)
+        gv = MafiaGameView(self.host, self.players, self.channel_id)
         gv.channel = interaction.channel
+        register_game(self.channel_id, self.host.id, "المافيا", gv)
         embed = discord.Embed(
             title="🌙 بدأت المافيا — الليلة الأولى!",
             description="اكشف بطاقتك ونفذ مهمتك الليلية!",
@@ -776,9 +835,10 @@ class MafiaLobbyView(discord.ui.View):
         await interaction.response.edit_message(embed=embed, view=gv)
 
 
-class RoyalRouletteLobby(discord.ui.View):
-    def __init__(self, host: discord.Member):
-        super().__init__(timeout=180)
+# ===================== 7. الروليت الملكي =====================
+class RoyalRouletteLobby(BaseGameView):
+    def __init__(self, host: discord.Member, channel_id: int):
+        super().__init__(timeout=180, channel_id=channel_id)
         self.host = host
         self.players: dict[int, discord.Member] = {host.id: host}
         self.started = False
@@ -793,11 +853,12 @@ class RoyalRouletteLobby(discord.ui.View):
             name=f"👥 المشاركون ({len(self.players)}/15)",
             value="\n".join([f"• {m.mention}" for m in self.players.values()]),
         )
+        embed.set_footer(text=f"المنظم: {self.host.display_name} • لإغلاق اللعبة: /endgame")
         return embed
 
     @discord.ui.button(label="دخول", emoji="🎟️", style=discord.ButtonStyle.success)
     async def join_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
-        if self.started or interaction.user.id in self.players or len(self.players) >= 15:
+        if self.force_closed or self.started or interaction.user.id in self.players or len(self.players) >= 15:
             await interaction.response.send_message("⚠️ غير متاح!", ephemeral=True)
             return
         self.players[interaction.user.id] = interaction.user
@@ -805,18 +866,19 @@ class RoyalRouletteLobby(discord.ui.View):
 
     @discord.ui.button(label="بدء الإقصاء", emoji="🔥", style=discord.ButtonStyle.danger)
     async def start_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
-        if interaction.user.id != self.host.id or len(self.players) < 2:
+        if self.force_closed or interaction.user.id != self.host.id or len(self.players) < 2:
             await interaction.response.send_message("⚠️ تحتاج لاعبين على الأقل وأن تكون المنظم!", ephemeral=True)
             return
         self.started = True
-        for item in self.children:
-            item.disabled = True
+        self.disable_all()
         await interaction.response.edit_message(content="🔥 **بدأت المعركة!**", embed=self.build_embed(), view=self)
 
         alive = list(self.players.values())
         rnd = 1
-        while len(alive) > 1:
+        while len(alive) > 1 and not self.force_closed:
             await asyncio.sleep(3)
+            if self.force_closed:
+                break
             killer = random.choice(alive)
             victim = random.choice([p for p in alive if p.id != killer.id])
             alive.remove(victim)
@@ -825,15 +887,18 @@ class RoyalRouletteLobby(discord.ui.View):
             )
             rnd += 1
 
-        winner = alive[0]
-        win_embed = discord.Embed(
-            title="👑 بطل الروليت!",
-            description=f"🎉 {winner.mention} ربح **100 نقطة** (رصيده: `{add_points(winner.id, 100)}`)",
-            color=discord.Color.gold(),
-        )
-        await interaction.followup.send(embed=win_embed)
+        clear_game(self.channel_id, self)
+        if not self.force_closed and alive:
+            winner = alive[0]
+            win_embed = discord.Embed(
+                title="👑 بطل الروليت!",
+                description=f"🎉 {winner.mention} ربح **100 نقطة** (رصيده: `{add_points(winner.id, 100)}`)",
+                color=discord.Color.gold(),
+            )
+            await interaction.followup.send(embed=win_embed)
 
 
+# ===================== 8. برا السالفة =====================
 SPY_TOPICS = {
     "فواكه": ["تفاح", "موز", "بطيخ", "مانجو"],
     "حيوانات": ["أسد", "بطريق", "زرافة", "صقر"],
@@ -843,10 +908,11 @@ SPY_TOPICS = {
 
 
 class SpyVoteSelect(discord.ui.Select):
-    def __init__(self, players: list[discord.Member], spy: discord.Member, word: str):
+    def __init__(self, players: list[discord.Member], spy: discord.Member, word: str, channel_id: int):
         self.spy = spy
         self.word = word
         self.players = players
+        self.channel_id = channel_id
         self.votes: dict[int, int] = {}
         self.resolved = False
         options = [
@@ -855,7 +921,8 @@ class SpyVoteSelect(discord.ui.Select):
         super().__init__(placeholder="من هو برا السالفة؟", options=options)
 
     async def callback(self, interaction: discord.Interaction):
-        if self.resolved:
+        view: BaseGameView = self.view
+        if self.resolved or view.force_closed:
             await interaction.response.send_message("⏳ تم حسم التصويت!", ephemeral=True)
             return
         if interaction.user.id not in [p.id for p in self.players]:
@@ -873,6 +940,7 @@ class SpyVoteSelect(discord.ui.Select):
         else:
             self.resolved = True
             self.disabled = True
+            clear_game(self.channel_id, view)
             counts: dict[int, int] = {}
             for target_id in self.votes.values():
                 counts[target_id] = counts.get(target_id, 0) + 1
@@ -890,13 +958,21 @@ class SpyVoteSelect(discord.ui.Select):
 
             await interaction.response.edit_message(
                 embed=discord.Embed(title="🏁 نتيجة برا السالفة", description=desc, color=col),
-                view=self.view,
+                view=view,
             )
 
 
-class SpyRevealView(discord.ui.View):
-    def __init__(self, host: discord.Member, players: list[discord.Member], cat: str, word: str, spy: discord.Member):
-        super().__init__(timeout=300)
+class SpyRevealView(BaseGameView):
+    def __init__(
+        self,
+        host: discord.Member,
+        players: list[discord.Member],
+        cat: str,
+        word: str,
+        spy: discord.Member,
+        channel_id: int,
+    ):
+        super().__init__(timeout=300, channel_id=channel_id)
         self.host = host
         self.players = players
         self.cat = cat
@@ -905,6 +981,9 @@ class SpyRevealView(discord.ui.View):
 
     @discord.ui.button(label="اكشف دوري سراً", emoji="👁️", style=discord.ButtonStyle.primary)
     async def rev(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if self.force_closed:
+            await interaction.response.send_message("⏳ انتهت اللعبة!", ephemeral=True)
+            return
         if interaction.user.id not in [p.id for p in self.players]:
             await interaction.response.send_message("❌ لست مشاركاً!", ephemeral=True)
             return
@@ -916,35 +995,41 @@ class SpyRevealView(discord.ui.View):
 
     @discord.ui.button(label="بدء التصويت", emoji="🗳️", style=discord.ButtonStyle.danger)
     async def vot(self, interaction: discord.Interaction, button: discord.ui.Button):
-        if interaction.user.id != self.host.id:
+        if self.force_closed or interaction.user.id != self.host.id:
             await interaction.response.send_message("❌ المنظم فقط!", ephemeral=True)
             return
-        view = discord.ui.View(timeout=180)
-        view.add_item(SpyVoteSelect(self.players, self.spy, self.word))
+        view = BaseGameView(timeout=180, channel_id=self.channel_id)
+        view.add_item(SpyVoteSelect(self.players, self.spy, self.word, self.channel_id))
+        register_game(self.channel_id, self.host.id, "برا السالفة", view)
         await interaction.response.edit_message(
             embed=discord.Embed(title="🗳️ صوّتوا الآن!", color=discord.Color.orange()),
             view=view,
         )
 
 
-class SpyLobbyView(discord.ui.View):
-    def __init__(self, host: discord.Member):
-        super().__init__(timeout=180)
+class SpyLobbyView(BaseGameView):
+    def __init__(self, host: discord.Member, channel_id: int):
+        super().__init__(timeout=180, channel_id=channel_id)
         self.host = host
         self.players: dict[int, discord.Member] = {host.id: host}
         self.started = False
 
     def build_embed(self):
-        embed = discord.Embed(title="🕵️ Mjrm Games | برا السالفة", color=discord.Color.purple())
+        embed = discord.Embed(
+            title="🕵️ Mjrm Games | برا السالفة",
+            description="اضغط **انضمام** (3-10 لاعبين)",
+            color=discord.Color.purple(),
+        )
         embed.add_field(
             name=f"👥 ({len(self.players)}/10)",
             value="\n".join([f"• {m.mention}" for m in self.players.values()]),
         )
+        embed.set_footer(text=f"المنظم: {self.host.display_name} • لإغلاق اللعبة: /endgame")
         return embed
 
     @discord.ui.button(label="انضمام", emoji="➕", style=discord.ButtonStyle.success)
     async def jn(self, interaction: discord.Interaction, button: discord.ui.Button):
-        if self.started or interaction.user.id in self.players or len(self.players) >= 10:
+        if self.force_closed or self.started or interaction.user.id in self.players or len(self.players) >= 10:
             await interaction.response.send_message("⚠️ مسجل أو ممتلئ!", ephemeral=True)
             return
         self.players[interaction.user.id] = interaction.user
@@ -952,7 +1037,7 @@ class SpyLobbyView(discord.ui.View):
 
     @discord.ui.button(label="بدء", emoji="🚀", style=discord.ButtonStyle.primary)
     async def st(self, interaction: discord.Interaction, button: discord.ui.Button):
-        if interaction.user.id != self.host.id or len(self.players) < 3:
+        if self.force_closed or interaction.user.id != self.host.id or len(self.players) < 3:
             await interaction.response.send_message("⚠️ تحتاج 3 لاعبين والمنظم!", ephemeral=True)
             return
         self.started = True
@@ -960,16 +1045,193 @@ class SpyLobbyView(discord.ui.View):
         cat = random.choice(list(SPY_TOPICS.keys()))
         word = random.choice(SPY_TOPICS[cat])
         spy = random.choice(pl)
+        rv = SpyRevealView(self.host, pl, cat, word, spy, self.channel_id)
+        register_game(self.channel_id, self.host.id, "برا السالفة", rv)
         embed = discord.Embed(
             title="🕵️ بدأت برا السالفة!",
             description=f"📂 التصنيف: `{cat}`",
             color=discord.Color.purple(),
         )
-        await interaction.response.edit_message(
-            embed=embed, view=SpyRevealView(self.host, pl, cat, word, spy)
+        await interaction.response.edit_message(embed=embed, view=rv)
+
+
+# ===================== 9. قائمة الألعاب المركزية (/games) =====================
+class GamesSelectMenu(discord.ui.Select):
+    def __init__(self, launcher_id: int):
+        self.launcher_id = launcher_id
+        options = [
+            discord.SelectOption(
+                label="لعبة المافيا (بطاقات صور)",
+                value="mafia",
+                description="4-12 لاعب • أدوار سرية بصور مخصصة",
+                emoji="🔪",
+            ),
+            discord.SelectOption(
+                label="برا السالفة",
+                value="spy",
+                description="3-10 لاعبين • اكتشف من لا يعرف الكلمة",
+                emoji="🕵️",
+            ),
+            discord.SelectOption(
+                label="الروليت الملكي",
+                value="royal",
+                description="2-15 لاعب • إقصاء عشوائي والجائزة 100 نقطة",
+                emoji="👑",
+            ),
+            discord.SelectOption(
+                label="إكس أو (XO)",
+                value="xo",
+                description="تحدي ذكي ضد البوت أو ضد صديق (/xo)",
+                emoji="❌",
+            ),
+            discord.SelectOption(
+                label="حجرة ورقة مقص",
+                value="rps",
+                description="جولة سريعة ضد البوت أو صديق (/rps)",
+                emoji="✂️",
+            ),
+            discord.SelectOption(
+                label="تخمين الرقم (1-10)",
+                value="guess",
+                description="3 محاولات لتخمين الرقم السري",
+                emoji="🔢",
+            ),
+            discord.SelectOption(
+                label="لو خيروك",
+                value="wyr",
+                description="تصويت جماعي على أصعب الخيارات",
+                emoji="🤔",
+            ),
+            discord.SelectOption(
+                label="عجلة الحظ",
+                value="roulette",
+                description="لف العجلة واربح حتى 60 نقطة",
+                emoji="🎰",
+            ),
+        ]
+        super().__init__(placeholder="🎯 اختر اللعبة التي تريد بدءها...", min_values=1, max_values=1, options=options)
+
+    async def callback(self, interaction: discord.Interaction):
+        if interaction.user.id != self.launcher_id:
+            await interaction.response.send_message(
+                "❌ هذه القائمة لصاحب الأمر فقط! اكتب `/games` لفتح قائمتك.", ephemeral=True
+            )
+            return
+
+        cid = interaction.channel_id
+        if cid in ACTIVE_GAMES:
+            active_name = ACTIVE_GAMES[cid]["name"]
+            await interaction.response.send_message(
+                f"⚠️ توجد لعبة نشطة حالياً في هذه القناة (**{active_name}**).\nأنهِها أولاً عبر `/endgame` قبل بدء لعبة جديدة.",
+                ephemeral=True,
+            )
+            return
+
+        choice = self.values[0]
+        user = interaction.user
+
+        if choice == "mafia":
+            v = MafiaLobbyView(user, cid)
+            register_game(cid, user.id, "المافيا", v)
+            await interaction.response.edit_message(embed=v.build_embed(), view=v)
+
+        elif choice == "spy":
+            v = SpyLobbyView(user, cid)
+            register_game(cid, user.id, "برا السالفة", v)
+            await interaction.response.edit_message(embed=v.build_embed(), view=v)
+
+        elif choice == "royal":
+            v = RoyalRouletteLobby(user, cid)
+            register_game(cid, user.id, "الروليت الملكي", v)
+            await interaction.response.edit_message(embed=v.build_embed(), view=v)
+
+        elif choice == "xo":
+            v = XOView(user, None, cid)
+            register_game(cid, user.id, "إكس أو", v)
+            await interaction.response.edit_message(
+                content=f"🎮 **Mjrm Games | إكس أو — دورك يا {user.mention} (❌):**",
+                embed=None,
+                view=v,
+            )
+
+        elif choice == "rps":
+            v = RPSChallengeView(user, None, cid)
+            register_game(cid, user.id, "حجرة ورقة مقص", v)
+            embed = discord.Embed(
+                title="✂️ Mjrm Games | حجرة ورقة مقص",
+                description="اختر حركتك بالأسفل لتحدي البوت!",
+                color=discord.Color.blurple(),
+            )
+            await interaction.response.edit_message(content=None, embed=embed, view=v)
+
+        elif choice == "guess":
+            v = GuessView(user.id, cid)
+            register_game(cid, user.id, "تخمين الرقم", v)
+            await interaction.response.edit_message(
+                content="🔢 **اختر الرقم السري بين 1 و 10 (لديك 3 محاولات):**",
+                embed=None,
+                view=v,
+            )
+
+        elif choice == "wyr":
+            q1, q2 = random.choice(
+                [
+                    ("بدون إنترنت سنة كاملة", "بدون جوال سنة كاملة"),
+                    ("القدرة على الطيران", "القدرة على الاختفاء"),
+                    ("مليون ريال الآن", "10 مليون ريال بعد 10 سنوات"),
+                    ("العيش في الماضي", "العيش في المستقبل"),
+                    ("قراءة أفكار الناس", "التحكم في الوقت"),
+                ]
+            )
+            v = WYRView(q1, q2, cid)
+            register_game(cid, user.id, "لو خيروك", v)
+            await interaction.response.edit_message(content=None, embed=v.build_embed(), view=v)
+
+        elif choice == "roulette":
+            v = RouletteView(user.id, cid)
+            register_game(cid, user.id, "عجلة الحظ", v)
+            embed = discord.Embed(
+                title="🎰 Mjrm Games | عجلة الحظ",
+                description="اضغط **لف العجلة!** وجرب حظك الآن!",
+                color=discord.Color.gold(),
+            )
+            await interaction.response.edit_message(content=None, embed=embed, view=v)
+
+
+class GamesHubView(discord.ui.View):
+    def __init__(self, launcher: discord.Member):
+        super().__init__(timeout=180)
+        self.launcher = launcher
+        self.add_item(GamesSelectMenu(launcher.id))
+
+    @discord.ui.button(label="رصيدي", emoji="💰", style=discord.ButtonStyle.secondary, row=1)
+    async def bal_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        pts = load_scores().get(str(interaction.user.id), 0)
+        await interaction.response.send_message(
+            f"💰 رصيدك الحالي يا **{interaction.user.display_name}**: **{pts}** نقطة!",
+            ephemeral=True,
         )
 
+    @discord.ui.button(label="المتصدرين", emoji="🏆", style=discord.ButtonStyle.secondary, row=1)
+    async def top_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        scores = load_scores()
+        if not scores:
+            await interaction.response.send_message("📉 لا توجد نقاط مسجلة حتى الآن!", ephemeral=True)
+            return
+        top_players = sorted(scores.items(), key=lambda x: x[1], reverse=True)[:10]
+        desc = "\n".join([f"**{idx}.** <@{uid}> — `{pts}` نقطة" for idx, (uid, pts) in enumerate(top_players, 1)])
+        embed = discord.Embed(title="🏆 لوحة متصدري Mjrm Games", description=desc, color=discord.Color.gold())
+        await interaction.response.send_message(embed=embed, ephemeral=True)
 
+    @discord.ui.button(label="إغلاق القائمة", emoji="🗑️", style=discord.ButtonStyle.danger, row=1)
+    async def close_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if interaction.user.id != self.launcher.id:
+            await interaction.response.send_message("❌ صاحب القائمة فقط يمكنه إغلاقها!", ephemeral=True)
+            return
+        await interaction.message.delete()
+
+
+# ===================== إعداد البوت والأوامر =====================
 intents = discord.Intents.default()
 bot = commands.Bot(command_prefix="!", intents=intents)
 
@@ -977,18 +1239,77 @@ bot = commands.Bot(command_prefix="!", intents=intents)
 @bot.event
 async def on_ready():
     await bot.tree.sync()
-    await bot.change_presence(activity=discord.Game(name="Mjrm Games | /help"))
+    await bot.change_presence(activity=discord.Game(name="Mjrm Games | /games"))
     print(f"🚀 Mjrm Games Ready: {bot.user}")
 
 
-@bot.tree.command(name="help", description="قائمة ألعاب Mjrm Games")
-async def help_cmd(interaction: discord.Interaction):
+@bot.tree.command(name="games", description="فتح مركز ألعاب Mjrm Games التفاعلي")
+async def games_cmd(interaction: discord.Interaction):
+    pts = load_scores().get(str(interaction.user.id), 0)
+    server_name = interaction.guild.name if interaction.guild else "الرسائل الخاصة"
     embed = discord.Embed(
         title="🎮 مركز ألعاب Mjrm Games",
         description=(
-            "`/mafia` مافيا بالصور | `/spy` برا السالفة | `/royal` روليت ملكي\n"
-            "`/xo` إكس أو | `/rps` حجرة ورقة مقص | `/wyr` لو خيروك\n"
-            "`/guess` تخمين الرقم | `/roulette` عجلة الحظ | `/balance` رصيدك | `/top` المتصدرين"
+            f"مرحباً بك في صالة ألعاب **{server_name}**!\n"
+            "اختر لعبتك المفضلة من القائمة المنسدلة بالأسفل بضغطة واحدة:\n\n"
+            "**👥 الألعاب الجماعية:**\n"
+            "🔪 **المافيا** • 🕵️ **برا السالفة** • 👑 **الروليت الملكي** • 🤔 **لو خيروك**\n\n"
+            "**⚡ الألعاب الفردية والتحديات:**\n"
+            "❌ **إكس أو** • ✂️ **حجرة ورقة مقص** • 🔢 **تخمين الرقم** • 🎰 **عجلة الحظ**\n\n"
+            "🛑 لإغلاق أي لعبة جارية في الروم: `/endgame`"
+        ),
+        color=discord.Color.blurple(),
+    )
+    embed.set_footer(text=f"رصيدك: {pts} نقطة • تحدي صديق مباشرة عبر /xo أو /rps")
+    if interaction.guild and interaction.guild.icon:
+        embed.set_thumbnail(url=interaction.guild.icon.url)
+    await interaction.response.send_message(embed=embed, view=GamesHubView(interaction.user))
+
+
+@bot.tree.command(name="endgame", description="إنهاء وإغلاق اللعبة الحالية في هذه القناة")
+async def endgame_cmd(interaction: discord.Interaction):
+    cid = interaction.channel_id
+    game_info = ACTIVE_GAMES.get(cid)
+    if not game_info:
+        await interaction.response.send_message("ℹ️ لا توجد أي لعبة نشطة في هذه القناة حالياً.", ephemeral=True)
+        return
+
+    is_host = interaction.user.id == game_info["host_id"]
+    is_mod = interaction.user.guild_permissions.manage_messages if interaction.guild else False
+
+    if not (is_host or is_mod):
+        await interaction.response.send_message(
+            "❌ فقط **منظم اللعبة** أو **مشرف السيرفر** يمكنه إنهاء اللعبة!",
+            ephemeral=True,
+        )
+        return
+
+    game_name = game_info["name"]
+    view = game_info.get("view")
+    if isinstance(view, BaseGameView):
+        view.close_by_command()
+    clear_game(cid)
+
+    embed = discord.Embed(
+        title="🛑 تم إنهاء وإغلاق اللعبة",
+        description=f"تم إغلاق لعبة **{game_name}** بواسطة {interaction.user.mention}.",
+        color=discord.Color.red(),
+    )
+    await interaction.response.send_message(embed=embed)
+
+
+@bot.tree.command(name="help", description="دليل أوامر Mjrm Games")
+async def help_cmd(interaction: discord.Interaction):
+    embed = discord.Embed(
+        title="📖 دليل Mjrm Games",
+        description=(
+            "• `/games` — فتح قائمة الألعاب التفاعلية والاختيار بالضغط\n"
+            "• `/endgame` — إنهاء وإغلاق اللعبة الحالية في القناة\n"
+            "• `/xo @صديق` — تحدي صديق في إكس أو\n"
+            "• `/rps @صديق` — تحدي صديق في حجرة ورقة مقص\n"
+            "• `/balance` — عرض رصيد النقاط\n"
+            "• `/top` — عرض قائمة المتصدرين\n"
+            "• `/ping` — فحص سرعة استجابة البوت"
         ),
         color=discord.Color.blurple(),
     )
@@ -997,26 +1318,32 @@ async def help_cmd(interaction: discord.Interaction):
 
 @bot.tree.command(name="mafia", description="لعبة المافيا مع بطاقات الصور")
 async def mafia_cmd(interaction: discord.Interaction):
-    view = MafiaLobbyView(interaction.user)
-    await interaction.response.send_message(embed=view.build_embed(), view=view)
+    if interaction.channel_id in ACTIVE_GAMES:
+        await interaction.response.send_message("⚠️ توجد لعبة نشطة بالفعل! أنهِها عبر `/endgame` أولاً.", ephemeral=True)
+        return
+    v = MafiaLobbyView(interaction.user, interaction.channel_id)
+    register_game(interaction.channel_id, interaction.user.id, "المافيا", v)
+    await interaction.response.send_message(embed=v.build_embed(), view=v)
 
 
 @bot.tree.command(name="spy", description="لعبة برا السالفة")
 async def spy_cmd(interaction: discord.Interaction):
-    view = SpyLobbyView(interaction.user)
-    embed = discord.Embed(
-        title="🕵️ Mjrm Games | برا السالفة",
-        description="اضغط انضمام (3-10 لاعبين)",
-        color=discord.Color.purple(),
-    )
-    embed.add_field(name="👥 (1/10)", value=f"• {interaction.user.mention}")
-    await interaction.response.send_message(embed=embed, view=view)
+    if interaction.channel_id in ACTIVE_GAMES:
+        await interaction.response.send_message("⚠️ توجد لعبة نشطة بالفعل! أنهِها عبر `/endgame` أولاً.", ephemeral=True)
+        return
+    v = SpyLobbyView(interaction.user, interaction.channel_id)
+    register_game(interaction.channel_id, interaction.user.id, "برا السالفة", v)
+    await interaction.response.send_message(embed=v.build_embed(), view=v)
 
 
 @bot.tree.command(name="royal", description="الروليت الملكي الجماعي")
 async def royal_cmd(interaction: discord.Interaction):
-    view = RoyalRouletteLobby(interaction.user)
-    await interaction.response.send_message(embed=view.build_embed(), view=view)
+    if interaction.channel_id in ACTIVE_GAMES:
+        await interaction.response.send_message("⚠️ توجد لعبة نشطة بالفعل! أنهِها عبر `/endgame` أولاً.", ephemeral=True)
+        return
+    v = RoyalRouletteLobby(interaction.user, interaction.channel_id)
+    register_game(interaction.channel_id, interaction.user.id, "الروليت الملكي", v)
+    await interaction.response.send_message(embed=v.build_embed(), view=v)
 
 
 @bot.tree.command(name="xo", description="إكس أو ضد صديق أو البوت")
@@ -1024,7 +1351,12 @@ async def xo_cmd(interaction: discord.Interaction, opponent: discord.Member = No
     if opponent and (opponent.bot or opponent.id == interaction.user.id):
         await interaction.response.send_message("❌ خصم غير صالح!", ephemeral=True)
         return
-    await interaction.response.send_message("🎮 **Mjrm Games | إكس أو:**", view=XOView(interaction.user, opponent))
+    if interaction.channel_id in ACTIVE_GAMES:
+        await interaction.response.send_message("⚠️ توجد لعبة نشطة بالفعل! أنهِها عبر `/endgame` أولاً.", ephemeral=True)
+        return
+    v = XOView(interaction.user, opponent, interaction.channel_id)
+    register_game(interaction.channel_id, interaction.user.id, "إكس أو", v)
+    await interaction.response.send_message("🎮 **Mjrm Games | إكس أو:**", view=v)
 
 
 @bot.tree.command(name="rps", description="حجرة ورقة مقص")
@@ -1032,19 +1364,32 @@ async def rps_cmd(interaction: discord.Interaction, opponent: discord.Member = N
     if opponent and (opponent.bot or opponent.id == interaction.user.id):
         await interaction.response.send_message("❌ خصم غير صالح!", ephemeral=True)
         return
+    if interaction.channel_id in ACTIVE_GAMES:
+        await interaction.response.send_message("⚠️ توجد لعبة نشطة بالفعل! أنهِها عبر `/endgame` أولاً.", ephemeral=True)
+        return
+    v = RPSChallengeView(interaction.user, opponent, interaction.channel_id)
+    register_game(interaction.channel_id, interaction.user.id, "حجرة ورقة مقص", v)
     await interaction.response.send_message(
-        embed=discord.Embed(title="🎮 حجرة ورقة مقص", color=discord.Color.blurple()),
-        view=RPSChallengeView(interaction.user, opponent),
+        embed=discord.Embed(title="✂️ حجرة ورقة مقص", color=discord.Color.blurple()),
+        view=v,
     )
 
 
 @bot.tree.command(name="guess", description="خمن الرقم 1-10")
 async def guess_cmd(interaction: discord.Interaction):
-    await interaction.response.send_message("🔢 **اختر الرقم:**", view=GuessView(interaction.user.id))
+    if interaction.channel_id in ACTIVE_GAMES:
+        await interaction.response.send_message("⚠️ توجد لعبة نشطة بالفعل! أنهِها عبر `/endgame` أولاً.", ephemeral=True)
+        return
+    v = GuessView(interaction.user.id, interaction.channel_id)
+    register_game(interaction.channel_id, interaction.user.id, "تخمين الرقم", v)
+    await interaction.response.send_message("🔢 **اختر الرقم:**", view=v)
 
 
 @bot.tree.command(name="wyr", description="لو خيروك")
 async def wyr_cmd(interaction: discord.Interaction):
+    if interaction.channel_id in ACTIVE_GAMES:
+        await interaction.response.send_message("⚠️ توجد لعبة نشطة بالفعل! أنهِها عبر `/endgame` أولاً.", ephemeral=True)
+        return
     q1, q2 = random.choice(
         [
             ("بدون إنترنت سنة", "بدون جوال سنة"),
@@ -1052,15 +1397,21 @@ async def wyr_cmd(interaction: discord.Interaction):
             ("مليون الآن", "10 مليون بعد 10 سنوات"),
         ]
     )
-    view = WYRView(q1, q2)
-    await interaction.response.send_message(embed=view.build_embed(), view=view)
+    v = WYRView(q1, q2, interaction.channel_id)
+    register_game(interaction.channel_id, interaction.user.id, "لو خيروك", v)
+    await interaction.response.send_message(embed=v.build_embed(), view=v)
 
 
 @bot.tree.command(name="roulette", description="عجلة الحظ")
 async def roulette_cmd(interaction: discord.Interaction):
+    if interaction.channel_id in ACTIVE_GAMES:
+        await interaction.response.send_message("⚠️ توجد لعبة نشطة بالفعل! أنهِها عبر `/endgame` أولاً.", ephemeral=True)
+        return
+    v = RouletteView(interaction.user.id, interaction.channel_id)
+    register_game(interaction.channel_id, interaction.user.id, "عجلة الحظ", v)
     await interaction.response.send_message(
         embed=discord.Embed(title="🎰 عجلة الحظ", color=discord.Color.gold()),
-        view=RouletteView(interaction.user.id),
+        view=v,
     )
 
 
@@ -1079,7 +1430,9 @@ async def top_cmd(interaction: discord.Interaction):
         return
     top_players = sorted(scores.items(), key=lambda x: x[1], reverse=True)[:10]
     desc = "\n".join([f"**{idx}.** <@{uid}> — `{pts}`" for idx, (uid, pts) in enumerate(top_players, 1)])
-    await interaction.response.send_message(embed=discord.Embed(title="🏆 المتصدرين", description=desc, color=discord.Color.gold()))
+    await interaction.response.send_message(
+        embed=discord.Embed(title="🏆 المتصدرين", description=desc, color=discord.Color.gold())
+    )
 
 
 @bot.tree.command(name="ping", description="سرعة البوت")
