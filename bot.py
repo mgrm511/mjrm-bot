@@ -2517,4 +2517,4 @@ if __name__ == "__main__":
     token = os.environ.get("DISCORD_TOKEN", "").strip()
     if not token:
         raise RuntimeError("متغير DISCORD_TOKEN غير مضبوط في Railway Variables")
-               bot.run(token)
+    bot.run(token)
