@@ -430,7 +430,7 @@ class RPSChallengeView(BaseGameView):
             self.disable_all()
             clear_game(self.channel_id, self)
             embed = mjrm_embed(
-                title="✂️ Mjrm Games | حجرة ورقة مقص",
+                title="✂️ ✦ Mjrm Games | حجرة ورقة مقص",
                 description=f"**{self.p1.display_name}**: `{choice}`\n**البوت 🤖**: `{bc}`\n\n{res}",
                 color=col,
             )
@@ -452,7 +452,7 @@ class RPSChallengeView(BaseGameView):
                 self.disable_all()
                 clear_game(self.channel_id, self)
                 embed = mjrm_embed(
-                    title="⚔️ Mjrm Games | تحدي",
+                    title="⚔️ ✦ Mjrm Games | تحدي",
                     description=f"**{self.p1.display_name}**: `{c1}`\n**{self.p2.display_name}**: `{c2}`\n\n{res}",
                     color=col,
                 )
@@ -462,9 +462,9 @@ class RPSChallengeView(BaseGameView):
         if c1 == c2:
             return "🤝 **تعادل!**", discord.Color.light_grey()
         if (c1 == "حجرة" and c2 == "مقص") or (c1 == "ورقة" and c2 == "حجرة") or (c1 == "مقص" and c2 == "ورقة"):
-            return f"🏆 **فاز {n1}!** (+20 نقطة، رصيده: `{add_points(id1, 20)}`)", discord.Color.green()
+            return f"🏆 **فاز {n1}!** (+25 نقطة، رصيده: `{add_points(id1, 20)}`)", discord.Color.green()
         if id2:
-            return f"🏆 **فاز {n2}!** (+20 نقطة، رصيده: `{add_points(id2, 20)}`)", discord.Color.green()
+            return f"🏆 **فاز {n2}!** (+25 نقطة، رصيده: `{add_points(id2, 20)}`)", discord.Color.green()
         return "😢 **فاز البوت!**", discord.Color.red()
 
     @discord.ui.button(label="حجرة", emoji="🪨", style=discord.ButtonStyle.secondary)
@@ -609,7 +609,7 @@ class GuessButton(discord.ui.Button):
             clear_game(view.channel_id, view)
             self.style = discord.ButtonStyle.success
             await interaction.response.edit_message(
-                content=f"🎯 **صحيح! الرقم `{view.secret}`.** (+25 نقطة، رصيدك: `{add_points(interaction.user.id, 25)}`)",
+                content=f"🎯 **صحيح! الرقم `{view.secret}`.** (+35 نقطة، رصيدك: `{add_points(interaction.user.id, 35)}`)",
                 view=view,
             )
         else:
@@ -657,7 +657,7 @@ class WYRView(BaseGameView):
         tot = c1 + c2
         p1 = round((c1 / tot) * 100) if tot else 0
         p2 = round((c2 / tot) * 100) if tot else 0
-        embed = mjrm_embed(title="🤔 Mjrm Games | لو خيروك...", color=discord.Color.blurple())
+        embed = mjrm_embed(title="🤔 ✦ Mjrm Games | لو خيروك...", color=discord.Color.blurple())
         embed.add_field(name="1️⃣ الخيار الأول", value=f"**{self.q1}** (`{p1}%` | {c1} صوت)", inline=False)
         embed.add_field(name="2️⃣ الخيار الثاني", value=f"**{self.q2}** (`{p2}%` | {c2} صوت)", inline=False)
         embed.set_footer(text="لإنهاء اللعبة اكتب /endgame")
@@ -702,7 +702,7 @@ class RouletteView(BaseGameView):
         txt, pts, col = random.choice(
             [
                 ("💎 جائزة كبرى! +60 نقطة", 60, discord.Color.gold()),
-                ("🍀 حظ رائع! +30 نقطة", 30, discord.Color.green()),
+                ("🍀 حظ رائع! +35 نقطة", 30, discord.Color.green()),
                 ("🪙 +15 نقطة", 15, discord.Color.blue()),
                 ("💨 0 نقطة!", 0, discord.Color.red()),
             ]
@@ -711,7 +711,7 @@ class RouletteView(BaseGameView):
         button.label = "تم"
         clear_game(self.channel_id, self)
         embed = mjrm_embed(
-            title="🎰 Mjrm Games | روليت الحظ",
+            title="🎰 ✦ Mjrm Games | روليت الحظ",
             description=f"{txt}\n💰 رصيدك: **{add_points(interaction.user.id, pts)}**",
             color=col,
         )
@@ -960,7 +960,7 @@ class MafiaGameView(BaseGameView):
                     add_points(pid, 60)
             summary = "\n".join([f"• <@{pid}>: **{ROLE_INFO[role][0]}**" for pid, role in self.roles.items()])
             embed = mjrm_embed(
-                title="🏆 Mjrm Games | انتصر المواطنون!",
+                title="🏆 ✦ Mjrm Games | انتصر المواطنون!",
                 description=f"+60 نقطة لكل مواطن\n\n{summary}",
                 color=discord.Color.green(),
             )
@@ -976,7 +976,7 @@ class MafiaGameView(BaseGameView):
                     add_points(pid, 90)
             summary = "\n".join([f"• <@{pid}>: **{ROLE_INFO[role][0]}**" for pid, role in self.roles.items()])
             embed = mjrm_embed(
-                title="🔪 Mjrm Games | انتصرت المافيا!",
+                title="🔪 ✦ Mjrm Games | انتصرت المافيا!",
                 description=f"+90 نقطة لكل مافيا\n\n{summary}",
                 color=discord.Color.red(),
             )
@@ -1037,7 +1037,7 @@ class MafiaLobbyView(BaseGameView):
     def build_embed(self):
         names = "\n".join([f"• {m.mention}" for m in self.players.values()])
         embed = mjrm_embed(
-            title="🔪 Mjrm Games | لعبة المافيا",
+            title="🔪 ✦ Mjrm Games | لعبة المافيا",
             description="اضغط **انضمام** (4-12 لاعباً) مع بطاقات صور سرية!",
             color=discord.Color.dark_red(),
         )
@@ -1080,7 +1080,7 @@ class RoyalRouletteLobby(BaseGameView):
 
     def build_embed(self):
         embed = mjrm_embed(
-            title="👑 Mjrm Games | الروليت الملكي",
+            title="👑 ✦ Mjrm Games | الروليت الملكي",
             description="الفائز الأخير يربح **100 نقطة**!",
             color=discord.Color.gold(),
         )
@@ -1257,7 +1257,7 @@ class SpyLobbyView(BaseGameView):
 
     def build_embed(self):
         embed = mjrm_embed(
-            title="🕵️ Mjrm Games | برا السالفة",
+            title="🕵️ ✦ Mjrm Games | برا السالفة",
             description="اضغط **انضمام** (3-10 لاعبين)",
             color=discord.Color.purple(),
         )
@@ -1353,7 +1353,7 @@ class FriendChallengeModal(discord.ui.Modal, title="⚔️ تحدي صديق"):
             v = RPSChallengeView(self.challenger, opponent, self.channel_id)
             register_game(self.channel_id, self.challenger.id, "حجرة ورقة مقص", v)
             embed = mjrm_embed(
-                title="⚔️ Mjrm Games | تحدي حجرة ورقة مقص",
+                title="⚔️ ✦ Mjrm Games | تحدي حجرة ورقة مقص",
                 description=f"{self.challenger.mention} يتحدى {opponent.mention}! اختر حركتك بالأسفل.",
                 color=discord.Color.blurple(),
             )
@@ -1453,7 +1453,491 @@ class MjrmPartyRoundView(BaseGameView):
         await interaction.response.edit_message(embed=mjrm_embed(title="👑 انتهت مملكة الخونة", description=f"الخيار الفائز: **{winning+1}**\nالأصوات: {counts[0]} / {counts[1]} / {counts[2]}\nحصل أصحاب الاختيار الفائز على **20 نقطة** لكل منهم.", color=discord.Color.gold()), view=self)
 
 
+# ===================== 11. الألعاب الجماعية الجديدة =====================
+
+CAPITALS = [
+    ("السعودية", "الرياض"), ("مصر", "القاهرة"), ("الإمارات", "أبوظبي"), ("قطر", "الدوحة"),
+    ("الكويت", "الكويت"), ("البحرين", "المنامة"), ("عُمان", "مسقط"), ("الأردن", "عمّان"),
+    ("لبنان", "بيروت"), ("سوريا", "دمشق"), ("العراق", "بغداد"), ("فلسطين", "القدس"),
+    ("المغرب", "الرباط"), ("الجزائر", "الجزائر"), ("تونس", "تونس"), ("ليبيا", "طرابلس"),
+    ("السودان", "الخرطوم"), ("اليمن", "صنعاء"), ("تركيا", "أنقرة"), ("إيران", "طهران"),
+    ("باكستان", "إسلام آباد"), ("الهند", "نيودلهي"), ("فرنسا", "باريس"), ("ألمانيا", "برلين"),
+    ("إيطاليا", "روما"), ("إسبانيا", "مدريد"), ("بريطانيا", "لندن"), ("روسيا", "موسكو"),
+    ("الصين", "بكين"), ("اليابان", "طوكيو"), ("الولايات المتحدة", "واشنطن"), ("البرازيل", "برازيليا"),
+    ("كندا", "أوتاوا"), ("أستراليا", "كانبرا"), ("الأرجنتين", "بوينس آيرس"), ("المكسيك", "مكسيكو سيتي"),
+    ("كوريا الجنوبية", "سيول"), ("إندونيسيا", "جاكرتا"), ("ماليزيا", "كوالالمبور"), ("جنوب أفريقيا", "بريتوريا"),
+]
+
+FLAGS = [
+    ("🇸🇦", "السعودية"), ("🇪🇬", "مصر"), ("🇦🇪", "الإمارات"), ("🇶🇦", "قطر"),
+    ("🇰🇼", "الكويت"), ("🇧🇭", "البحرين"), ("🇴🇲", "عُمان"), ("🇯🇴", "الأردن"),
+    ("🇱🇧", "لبنان"), ("🇮🇶", "العراق"), ("🇲🇦", "المغرب"), ("🇩🇿", "الجزائر"),
+    ("🇹🇳", "تونس"), ("🇹🇷", "تركيا"), ("🇫🇷", "فرنسا"), ("🇩🇪", "ألمانيا"),
+    ("🇮🇹", "إيطاليا"), ("🇪🇸", "إسبانيا"), ("🇬🇧", "بريطانيا"), ("🇷🇺", "روسيا"),
+    ("🇨🇳", "الصين"), ("🇯🇵", "اليابان"), ("🇺🇸", "أمريكا"), ("🇧🇷", "البرازيل"),
+]
+
+CURRENCIES = [
+    ("السعودية", "الريال السعودي"), ("مصر", "الجنيه المصري"), ("الإمارات", "الدرهم"),
+    ("قطر", "الريال القطري"), ("الكويت", "الدينار الكويتي"), ("الأردن", "الدينار الأردني"),
+    ("لبنان", "الليرة اللبنانية"), ("تركيا", "الليرة التركية"), ("أوروبا", "اليورو"),
+    ("أمريكا", "الدولار الأمريكي"), ("بريطانيا", "الجنيه الإسترليني"), ("اليابان", "الين"),
+]
+
+PROVERBS = [
+    ("من جد وجد", "ومن زرع حصد"),
+    ("الصبر مفتاح", "الفرج"),
+    ("اليد الواحدة", "لا تصفق"),
+    ("الجار قبل", "الدار"),
+    ("العين بالعين", "والسن بالسن"),
+    ("من شب على شيء", "شاب عليه"),
+    ("الطيور على أشكالها", "تقع"),
+    ("ما كل ما يتمنى المرء", "يدركه"),
+    ("اتق شر من", "أحسنت إليه"),
+    ("القناعة كنز", "لا يفنى"),
+    ("من طلب العلا", "سهر الليالي"),
+    ("خير الكلام", "ما قل ودل"),
+    ("العلم في الصغر", "كالنقش على الحجر"),
+    ("إذا تم العقل", "نقص الكلام"),
+]
+
+CULTURAL_QUESTIONS = [
+    ("ما هي عاصمة السعودية؟", "الرياض", ["الرياض", "جدة", "مكة", "الدمام"]),
+    ("في أي عام تأسست المملكة العربية السعودية؟", "1932", ["1932", "1902", "1920", "1945"]),
+    ("من هو مؤلف كتاب 'الأيام'؟", "طه حسين", ["طه حسين", "نجيب محفوظ", "عباس العقاد", "جبران خليل جبران"]),
+    ("ما هي أكبر قارة في العالم؟", "آسيا", ["آسيا", "أفريقيا", "أوروبا", "أمريكا"]),
+    ("كم عدد أركان الإسلام؟", "5", ["5", "6", "4", "7"]),
+    ("من بنى الأهرامات؟", "الفراعنة", ["الفراعنة", "الرومان", "اليونانيون", "البابليون"]),
+    ("ما هو أطول نهر في العالم؟", "النيل", ["النيل", "الأمازون", "اليانغتسي", "المسيسيبي"]),
+    ("من هو مؤسس المملكة العربية السعودية؟", "الملك عبدالعزيز", ["الملك عبدالعزيز", "الملك سعود", "الملك فيصل", "الملك خالد"]),
+    ("كم عدد سور القرآن الكريم؟", "114", ["114", "110", "120", "100"]),
+    ("ما هي عاصمة اليابان؟", "طوكيو", ["طوكيو", "أوساكا", "كيوتو", "هيروشيما"]),
+    ("من اكتشف أمريكا؟", "كريستوفر كولومبوس", ["كريستوفر كولومبوس", "فاسكو دا غاما", "ماجلان", "ابن بطوطة"]),
+    ("ما هو أسرع حيوان بري؟", "الفهد", ["الفهد", "الأسد", "الغزال", "الحصان"]),
+]
+
+QUOTES = [
+    ("العلم في الصغر كالنقش على الحجر", "مثل عربي"),
+    ("من جد وجد ومن زرع حصد", "مثل عربي"),
+    ("إذا لم تستحِ فاصنع ما شئت", "حديث نبوي"),
+    ("الوقت كالسيف إن لم تقطعه قطعك", "مثل عربي"),
+    ("النجاح رحلة وليس محطة", "قول مأثور"),
+]
+
+class QuizChoiceView(BaseGameView):
+    def __init__(self, host_id: int, channel_id: int, title: str, question: str, correct: str, options: list[str], points: int = 25):
+        super().__init__(timeout=40, channel_id=channel_id)
+        self.host_id = host_id
+        self.answered = False
+        self.correct = correct
+        self.points = points
+        self.title = title
+        self.question = question
+        random.shuffle(options)
+        for i, opt in enumerate(options):
+            btn = discord.ui.Button(label=opt[:80], style=discord.ButtonStyle.secondary, custom_id=f"quiz_{i}")
+            btn.callback = self.make_callback(opt)
+            self.add_item(btn)
+
+    def make_callback(self, option: str):
+        async def callback(interaction: discord.Interaction):
+            if self.answered:
+                await interaction.response.send_message("اللعبة انتهت!", ephemeral=True)
+                return
+            self.answered = True
+            self.disable_all()
+            clear_game(self.channel_id, self)
+            if option == self.correct:
+                pts = add_points(interaction.user.id, self.points)
+                desc = f"🏆 **{interaction.user.display_name}** أجاب بشكل صحيح!\nالإجابة: **{self.correct}**\n+{self.points} نقطة (رصيده: `{pts}`)"
+                color = discord.Color.green()
+            else:
+                desc = f"❌ إجابة خاطئة من **{interaction.user.display_name}**\nالإجابة الصحيحة: **{self.correct}**"
+                color = discord.Color.red()
+            embed = mjrm_embed(title=self.title, description=desc, color=color)
+            await interaction.response.edit_message(embed=embed, view=self)
+        return callback
+
+    def build_embed(self):
+        return mjrm_embed(
+            title=self.title,
+            description=f"**{self.question}**\n\nاختر الإجابة الصحيحة بسرعة!",
+            color=discord.Color.from_rgb(*MJRM_GOLD),
+        )
+
+
+class FastTypingView(BaseGameView):
+    def __init__(self, host_id: int, channel_id: int):
+        super().__init__(timeout=30, channel_id=channel_id)
+        self.host_id = host_id
+        self.answered = False
+        sentences = [
+            "Mjrm Games أفضل بوت ألعاب",
+            "النجاح يحتاج إلى صبر وعمل",
+            "السعودية وطن العز والفخر",
+            "السرعة والدقة مفتاح الفوز",
+            "نلعب وننافس ونستمتع معاً",
+        ]
+        self.sentence = random.choice(sentences)
+
+    def build_embed(self):
+        return mjrm_embed(
+            title="⌨️ ✦ Mjrm Games | أسرع كتابة",
+            description=f"**اكتب الجملة التالية بالضبط:**\n\n`{self.sentence}`\n\nأول من يكتبها بشكل صحيح يفوز بـ **30 نقطة**!",
+            color=discord.Color.from_rgb(*MJRM_BLUE),
+        )
+
+    @discord.ui.button(label="أكتب الإجابة", style=discord.ButtonStyle.success, emoji="⌨️")
+    async def type_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if self.answered:
+            await interaction.response.send_message("انتهت اللعبة!", ephemeral=True)
+            return
+        await interaction.response.send_modal(TypingModal(self))
+
+
+class TypingModal(discord.ui.Modal, title="اكتب الجملة"):
+    text = discord.ui.TextInput(label="الجملة", style=discord.TextStyle.short, max_length=100)
+
+    def __init__(self, view: FastTypingView):
+        super().__init__()
+        self.view = view
+
+    async def on_submit(self, interaction: discord.Interaction):
+        if self.view.answered:
+            await interaction.response.send_message("سبقك أحد!", ephemeral=True)
+            return
+        if self.text.value.strip() == self.view.sentence:
+            self.view.answered = True
+            self.view.disable_all()
+            clear_game(self.view.channel_id, self.view)
+            pts = add_points(interaction.user.id, 35)
+            embed = mjrm_embed(
+                title="🏆 فائز أسرع كتابة!",
+                description=f"**{interaction.user.display_name}** كتب الجملة أولاً!\n+35 نقطة (رصيده: `{pts}`)",
+                color=discord.Color.green(),
+            )
+            await interaction.response.edit_message(embed=embed, view=self.view)
+        else:
+            await interaction.response.send_message("❌ الجملة غير مطابقة، حاول مرة أخرى!", ephemeral=True)
+
+
+class QuickMathView(BaseGameView):
+    def __init__(self, host_id: int, channel_id: int):
+        super().__init__(timeout=25, channel_id=channel_id)
+        self.host_id = host_id
+        self.answered = False
+        a = random.randint(8, 40)
+        b = random.randint(3, 12)
+        ops = ["+", "-", "×"]
+        op = random.choice(ops)
+        if op == "+":
+            self.answer = a + b
+        elif op == "-":
+            self.answer = a - b
+        else:
+            self.answer = a * b
+        self.question = f"{a} {op} {b}"
+
+    def build_embed(self):
+        return mjrm_embed(
+            title="⚡ ✦ Mjrm Games | الحساب السريع",
+            description=f"**حل بسرعة:**\n\n`{self.question} = ؟`\n\nأول إجابة صحيحة = **25 نقطة**",
+            color=discord.Color.from_rgb(*MJRM_GOLD),
+        )
+
+    @discord.ui.button(label="أجب", style=discord.ButtonStyle.success, emoji="⚡")
+    async def math_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if self.answered:
+            await interaction.response.send_message("انتهت!", ephemeral=True)
+            return
+        await interaction.response.send_modal(MathModal(self))
+
+
+class MathModal(discord.ui.Modal, title="الناتج"):
+    ans = discord.ui.TextInput(label="اكتب الرقم فقط")
+
+    def __init__(self, view: QuickMathView):
+        super().__init__()
+        self.view = view
+
+    async def on_submit(self, interaction: discord.Interaction):
+        if self.view.answered:
+            await interaction.response.send_message("سبقك أحد!", ephemeral=True)
+            return
+        try:
+            val = int(self.ans.value.strip())
+        except:
+            await interaction.response.send_message("أدخل رقماً فقط!", ephemeral=True)
+            return
+        if val == self.view.answer:
+            self.view.answered = True
+            self.view.disable_all()
+            clear_game(self.view.channel_id, self.view)
+            pts = add_points(interaction.user.id, 35)
+            embed = mjrm_embed(
+                title="🏆 فائز الحساب السريع!",
+                description=f"**{interaction.user.display_name}** أجاب أولاً!\nالإجابة: `{self.view.answer}`\n+35 نقطة (رصيده: `{pts}`)",
+                color=discord.Color.green(),
+            )
+            await interaction.response.edit_message(embed=embed, view=self.view)
+        else:
+            await interaction.response.send_message("❌ خطأ، حاول مرة ثانية!", ephemeral=True)
+
 # ===================== 10. قائمة الألعاب المركزية (/games) =====================
+# ===================== 12. ألعاب إضافية متقدمة =====================
+
+class NumberRaceView(BaseGameView):
+    def __init__(self, host_id: int, channel_id: int):
+        super().__init__(timeout=60, channel_id=channel_id)
+        self.host_id = host_id
+        self.current = 1
+        self.max_num = 20
+        self.players: dict[int, str] = {}
+        self.eliminated: set[int] = set()
+        self.finished = False
+
+    def build_embed(self):
+        return mjrm_embed(
+            title="🔢 ✦ Mjrm Games | سباق الأرقام",
+            description=(
+                f"**العد التنازلي الجماعي!**\n\n"
+                f"ابدأوا العد من **1** إلى **{self.max_num}** بالترتيب.\n"
+                f"كل لاعب يكتب الرقم التالي.\n"
+                f"من يكتب رقماً خاطئاً أو يكرر يُقصى!\n\n"
+                f"**الرقم الحالي المطلوب: `{self.current}`**\n"
+                f"اللاعبون النشطون: {len(self.players) - len(self.eliminated)}"
+            ),
+            color=discord.Color.from_rgb(*MJRM_BLUE),
+        )
+
+    @discord.ui.button(label="انضم للسباق", style=discord.ButtonStyle.primary, emoji="🔢")
+    async def join(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if interaction.user.id not in self.players:
+            self.players[interaction.user.id] = interaction.user.display_name
+        await interaction.response.send_message(f"✅ انضممت! الرقم التالي هو `{self.current}`", ephemeral=True)
+
+    @discord.ui.button(label="اكتب الرقم", style=discord.ButtonStyle.success, emoji="✍️")
+    async def type_num(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if self.finished or interaction.user.id in self.eliminated:
+            await interaction.response.send_message("أنت خارج أو اللعبة انتهت!", ephemeral=True)
+            return
+        await interaction.response.send_modal(NumberModal(self))
+
+
+class NumberModal(discord.ui.Modal, title="الرقم التالي"):
+    num = discord.ui.TextInput(label="اكتب الرقم")
+
+    def __init__(self, view: NumberRaceView):
+        super().__init__()
+        self.view = view
+
+    async def on_submit(self, interaction: discord.Interaction):
+        if self.view.finished:
+            return
+        try:
+            val = int(self.num.value.strip())
+        except:
+            await interaction.response.send_message("أدخل رقماً فقط!", ephemeral=True)
+            return
+        if val == self.view.current:
+            self.view.current += 1
+            if self.view.current > self.view.max_num:
+                self.view.finished = True
+                self.view.disable_all()
+                clear_game(self.view.channel_id, self.view)
+                pts = add_points(interaction.user.id, 40)
+                embed = mjrm_embed(
+                    title="🏆 فائز سباق الأرقام!",
+                    description=f"**{interaction.user.display_name}** أكمل العد أولاً!\n+40 نقطة (رصيده: `{pts}`)",
+                    color=discord.Color.green(),
+                )
+                await interaction.response.edit_message(embed=embed, view=self.view)
+            else:
+                await interaction.response.send_message(f"✅ صحيح! الرقم التالي: `{self.view.current}`", ephemeral=True)
+        else:
+            self.view.eliminated.add(interaction.user.id)
+            await interaction.response.send_message(f"❌ خطأ! الرقم كان `{self.view.current}`. أنت خارج.", ephemeral=True)
+
+
+class TrueFalseView(BaseGameView):
+    def __init__(self, host_id: int, channel_id: int):
+        super().__init__(timeout=20, channel_id=channel_id)
+        self.host_id = host_id
+        self.answered = False
+        statements = [
+            ("الرياض عاصمة السعودية", True),
+            ("الأهرامات في المغرب", False),
+            ("عدد أركان الإسلام 5", True),
+            ("اليابان عاصمتها طوكيو", True),
+            ("القمر أكبر من الشمس", False),
+            ("السعودية تقع في آسيا", True),
+            ("نيوتن اكتشف الجاذبية", True),
+            ("الماء يغلي عند 50 درجة", False),
+        ]
+        self.statement, self.is_true = random.choice(statements)
+
+    def build_embed(self):
+        return mjrm_embed(
+            title="✅❌ ✦ Mjrm Games | صح أو خطأ",
+            description=f"**هل هذه الجملة صحيحة؟**\n\n`{self.statement}`\n\nأول إجابة صحيحة تفوز بـ **20 نقطة**!",
+            color=discord.Color.from_rgb(*MJRM_PURPLE),
+        )
+
+    @discord.ui.button(label="صح", style=discord.ButtonStyle.success, emoji="✅")
+    async def true_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await self.handle(interaction, True)
+
+    @discord.ui.button(label="خطأ", style=discord.ButtonStyle.danger, emoji="❌")
+    async def false_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await self.handle(interaction, False)
+
+    async def handle(self, interaction: discord.Interaction, choice: bool):
+        if self.answered:
+            await interaction.response.send_message("انتهت!", ephemeral=True)
+            return
+        self.answered = True
+        self.disable_all()
+        clear_game(self.channel_id, self)
+        correct = choice == self.is_true
+        if correct:
+            pts = add_points(interaction.user.id, 25)
+            desc = f"🏆 **{interaction.user.display_name}** أجاب بشكل صحيح!\n+25 نقطة (رصيده: `{pts}`)"
+            color = discord.Color.green()
+        else:
+            desc = f"❌ إجابة خاطئة من **{interaction.user.display_name}**\nالإجابة الصحيحة: {'صح' if self.is_true else 'خطأ'}"
+            color = discord.Color.red()
+        embed = mjrm_embed(title="✅❌ نتيجة صح أو خطأ", description=desc, color=color)
+        await interaction.response.edit_message(embed=embed, view=self)
+
+
+class WordGuessView(BaseGameView):
+    def __init__(self, host_id: int, channel_id: int):
+        super().__init__(timeout=40, channel_id=channel_id)
+        self.host_id = host_id
+        self.answered = False
+        words = [
+            ("عاصمة السعودية", "الرياض"),
+            ("أكبر قارة", "آسيا"),
+            ("لغة القرآن", "العربية"),
+            ("عملة السعودية", "الريال"),
+            ("نبي الإسلام", "محمد"),
+            ("أول خليفة راشد", "أبو بكر"),
+            ("مدينة الحرمين", "مكة"),
+        ]
+        self.hint, self.answer = random.choice(words)
+
+    def build_embed(self):
+        return mjrm_embed(
+            title="🔤 ✦ Mjrm Games | خمن الكلمة",
+            description=f"**خمن الكلمة من الوصف:**\n\n`{self.hint}`\n\nأول من يكتبها بشكل صحيح يفوز بـ **25 نقطة**!",
+            color=discord.Color.from_rgb(*MJRM_GOLD),
+        )
+
+    @discord.ui.button(label="أكتب الكلمة", style=discord.ButtonStyle.success, emoji="🔤")
+    async def guess_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if self.answered:
+            await interaction.response.send_message("انتهت!", ephemeral=True)
+            return
+        await interaction.response.send_modal(WordGuessModal(self))
+
+
+class WordGuessModal(discord.ui.Modal, title="الكلمة"):
+    word = discord.ui.TextInput(label="اكتب الكلمة")
+
+    def __init__(self, view: WordGuessView):
+        super().__init__()
+        self.view = view
+
+    async def on_submit(self, interaction: discord.Interaction):
+        if self.view.answered:
+            await interaction.response.send_message("سبقك أحد!", ephemeral=True)
+            return
+        if self.word.value.strip() == self.view.answer:
+            self.view.answered = True
+            self.view.disable_all()
+            clear_game(self.view.channel_id, self.view)
+            pts = add_points(interaction.user.id, 35)
+            embed = mjrm_embed(
+                title="🏆 فائز خمن الكلمة!",
+                description=f"**{interaction.user.display_name}** خمّن الكلمة!\nالكلمة: `{self.view.answer}`\n+35 نقطة (رصيده: `{pts}`)",
+                color=discord.Color.green(),
+            )
+            await interaction.response.edit_message(embed=embed, view=self.view)
+        else:
+            await interaction.response.send_message("❌ خطأ، حاول مرة أخرى!", ephemeral=True)
+
+
+class MultiQuizView(BaseGameView):
+    def __init__(self, host_id: int, channel_id: int):
+        super().__init__(timeout=90, channel_id=channel_id)
+        self.host_id = host_id
+        self.scores: dict[int, int] = {}
+        self.round = 0
+        self.max_rounds = 5
+        self.current_correct = None
+        self.answered_this_round: set[int] = set()
+
+    def next_question(self):
+        self.round += 1
+        self.answered_this_round.clear()
+        q_data = random.choice(CULTURAL_QUESTIONS + [
+            ("ما عاصمة مصر؟", "القاهرة", ["القاهرة", "الإسكندرية", "الجيزة", "أسوان"]),
+            ("كم عدد أيام السنة؟", "365", ["365", "360", "366", "350"]),
+        ])
+        self.question, self.current_correct, self.options = q_data
+        random.shuffle(self.options)
+
+    def build_embed(self):
+        if self.round == 0:
+            self.next_question()
+        return mjrm_embed(
+            title=f"🧠 ✦ Mjrm Games | من الأسرع؟ (جولة {self.round}/{self.max_rounds})",
+            description=f"**{self.question}**\n\nاختر الإجابة الصحيحة بسرعة!",
+            color=discord.Color.from_rgb(*MJRM_PURPLE),
+        )
+
+    async def start_round(self, interaction: discord.Interaction):
+        self.next_question()
+        embed = self.build_embed()
+        # Clear old buttons and add new
+        self.clear_items()
+        for i, opt in enumerate(self.options):
+            btn = discord.ui.Button(label=opt[:80], style=discord.ButtonStyle.secondary)
+            btn.callback = self.make_cb(opt)
+            self.add_item(btn)
+        await interaction.edit_original_response(embed=embed, view=self)
+
+    def make_cb(self, option: str):
+        async def cb(interaction: discord.Interaction):
+            if interaction.user.id in self.answered_this_round:
+                await interaction.response.send_message("أجبت في هذه الجولة!", ephemeral=True)
+                return
+            self.answered_this_round.add(interaction.user.id)
+            if option == self.current_correct:
+                self.scores[interaction.user.id] = self.scores.get(interaction.user.id, 0) + 10
+                await interaction.response.send_message("✅ صحيح! +10", ephemeral=True)
+            else:
+                await interaction.response.send_message("❌ خطأ", ephemeral=True)
+            # Simple: after some time or manually advance - for demo advance on first correct
+            if option == self.current_correct and self.round < self.max_rounds:
+                await self.start_round(interaction)
+            elif self.round >= self.max_rounds:
+                self.finished = True
+                self.disable_all()
+                clear_game(self.channel_id, self)
+                if self.scores:
+                    winner_id = max(self.scores, key=self.scores.get)
+                    winner_pts = self.scores[winner_id]
+                    add_points(winner_id, winner_pts)
+                    desc = f"🏆 الفائز: <@{winner_id}> بـ {winner_pts} نقطة!"
+                else:
+                    desc = "لم يفز أحد."
+                embed = mjrm_embed(title="🏁 انتهت مسابقة من الأسرع!", description=desc, color=discord.Color.gold())
+                await interaction.response.edit_message(embed=embed, view=self)
+        return cb
+
+
+
 class GamesSelectMenu(discord.ui.Select):
     def __init__(self, launcher_id: int, http_session: aiohttp.ClientSession | None = None):
         self.launcher_id = launcher_id
@@ -1510,6 +1994,18 @@ class GamesSelectMenu(discord.ui.Select):
             discord.SelectOption(label="تحدي العباقرة", value="quiz", description="أسئلة سريعة • أول إجابة صحيحة تفوز", emoji="🧠"),
             discord.SelectOption(label="صيد الكنز", value="treasure", description="اختر صندوقك واعثر على الكنز", emoji="💎"),
             discord.SelectOption(label="مملكة الخونة", value="traitor", description="تصويت جماعي ومنافسة على النقاط", emoji="👑"),
+            discord.SelectOption(label="عواصم الدول", value="capitals", description="خمن عاصمة الدولة • أول إجابة صحيحة", emoji="🏛️"),
+            discord.SelectOption(label="خمن العلم", value="flags", description="تعرف على العلم • سرعة ودقة", emoji="🚩"),
+            discord.SelectOption(label="عملات الدول", value="currencies", description="ما عملة هذه الدولة؟", emoji="💱"),
+            discord.SelectOption(label="الحساب السريع", value="quickmath", description="معادلة سريعة • أول يجاوب يفوز", emoji="⚡"),
+            discord.SelectOption(label="أسرع كتابة", value="fasttype", description="اكتب الجملة بالضبط بسرعة", emoji="⌨️"),
+            discord.SelectOption(label="أكمل المثل", value="proverb", description="أكمل المثل أو العبارة", emoji="📜"),
+            discord.SelectOption(label="أسئلة ثقافية", value="cultural", description="معلومات عامة متنوعة", emoji="💡"),
+            discord.SelectOption(label="من القائل؟", value="quote", description="من صاحب هذه المقولة؟", emoji="💬"),
+            discord.SelectOption(label="سباق الأرقام", value="numrace", description="عد بالترتيب • من يغلط يخرج", emoji="🔢"),
+            discord.SelectOption(label="صح أو خطأ", value="truefalse", description="جملة سريعة • صح أو خطأ", emoji="✅"),
+            discord.SelectOption(label="خمن الكلمة", value="wordguess", description="خمن من الوصف", emoji="🔤"),
+            discord.SelectOption(label="من الأسرع؟", value="multiquiz", description="5 جولات أسئلة تراكم نقاط", emoji="🧠"),
         ]
         super().__init__(placeholder="🎯 اختر اللعبة التي تريد بدءها...", min_values=1, max_values=1, options=options)
 
@@ -1534,7 +2030,11 @@ class GamesSelectMenu(discord.ui.Select):
         game_titles = {
             "mafia": "MAFIA", "spy": "SPY GAME", "royal": "ROYAL ROULETTE",
             "xo": "TIC TAC TOE", "rps": "ROCK PAPER SCISSORS",
-            "guess": "NUMBER GUESS", "wyr": "WOULD YOU RATHER", "roulette": "LUCKY WHEEL", "quiz": "GENIUS CHALLENGE", "treasure": "TREASURE HUNT", "traitor": "KINGDOM OF TRAITORS",
+            "guess": "NUMBER GUESS", "wyr": "WOULD YOU RATHER", "roulette": "LUCKY WHEEL",
+            "quiz": "GENIUS CHALLENGE", "treasure": "TREASURE HUNT", "traitor": "KINGDOM OF TRAITORS",
+            "capitals": "CAPITALS QUIZ", "flags": "GUESS THE FLAG", "currencies": "CURRENCIES",
+            "quickmath": "QUICK MATH", "fasttype": "FAST TYPING", "proverb": "COMPLETE PROVERB",
+            "cultural": "CULTURAL QUIZ", "quote": "WHO SAID IT", "numrace": "NUMBER RACE", "truefalse": "TRUE OR FALSE", "wordguess": "WORD GUESS", "multiquiz": "FASTEST QUIZ",
         }
         # أقرّ بالتفاعل قبل تجهيز بطاقة اللاعب حتى لا تنتهي مهلة Discord.
         await interaction.response.defer()
@@ -1567,10 +2067,10 @@ class GamesSelectMenu(discord.ui.Select):
         elif choice == "xo":
             v = XOView(user, None, cid)
             register_game(cid, user.id, "إكس أو", v)
-            game_embed = mjrm_embed(title="❌ Mjrm Games | إكس أو", description=f"دورك يا {user.mention} — ابدأ التحدي!", color=discord.Color.blurple())
+            game_embed = mjrm_embed(title="❌ ✦ Mjrm Games | إكس أو", description=f"دورك يا {user.mention} — ابدأ التحدي!", color=discord.Color.blurple())
             game_embed.set_image(url="attachment://mjrm_member_card.png")
             await interaction.edit_original_response(
-                content=f"🎮 **Mjrm Games | إكس أو — دورك يا {user.mention} (❌):**",
+                content=f"🎮 **✦ Mjrm Games | إكس أو — دورك يا {user.mention} (❌):**",
                 embed=game_embed, view=v, attachments=[game_card],
             )
 
@@ -1578,7 +2078,7 @@ class GamesSelectMenu(discord.ui.Select):
             v = RPSChallengeView(user, None, cid)
             register_game(cid, user.id, "حجرة ورقة مقص", v)
             embed = mjrm_embed(
-                title="✂️ Mjrm Games | حجرة ورقة مقص",
+                title="✂️ ✦ Mjrm Games | حجرة ورقة مقص",
                 description="اختر حركتك بالأسفل لتحدي البوت!",
                 color=discord.Color.blurple(),
             )
@@ -1603,6 +2103,11 @@ class GamesSelectMenu(discord.ui.Select):
                     ("مليون ريال الآن", "10 مليون ريال بعد 10 سنوات"),
                     ("العيش في الماضي", "العيش في المستقبل"),
                     ("قراءة أفكار الناس", "التحكم في الوقت"),
+                    ("أن تكون غنياً ومشهوراً", "أن تكون سعيداً ومجهولاً"),
+                    ("السفر حول العالم مجاناً", "منزل فاخر مدى الحياة"),
+                    ("التحدث بكل اللغات", "العزف على كل الآلات"),
+                    ("عدم النوم أبداً", "عدم الأكل أبداً"),
+                    ("أن تعيش 100 سنة بصحة", "أن تعيش 200 سنة بمرض خفيف"),
                 ]
             )
             v = WYRView(q1, q2, cid)
@@ -1615,7 +2120,7 @@ class GamesSelectMenu(discord.ui.Select):
             v = RouletteView(user.id, cid)
             register_game(cid, user.id, "عجلة الحظ", v)
             embed = mjrm_embed(
-                title="🎰 Mjrm Games | عجلة الحظ",
+                title="🎰 ✦ Mjrm Games | عجلة الحظ",
                 description="اضغط **لف العجلة!** وجرب حظك الآن!",
                 color=discord.Color.gold(),
             )
@@ -1628,8 +2133,113 @@ class GamesSelectMenu(discord.ui.Select):
             register_game(cid, user.id, names[choice], v)
             game_embed = v.card()
             game_embed.set_image(url="attachment://mjrm_member_card.png")
+
+        elif choice == "capitals":
+            country, capital = random.choice(CAPITALS)
+            wrong = random.sample([c for _, c in CAPITALS if c != capital], 3)
+            options = [capital] + wrong
+            v = QuizChoiceView(user.id, cid, "🏛️ عواصم الدول", f"ما عاصمة {country}؟", capital, options)
+            register_game(cid, user.id, "عواصم الدول", v)
+            embed = v.build_embed()
+            embed.set_image(url="attachment://mjrm_member_card.png")
+            await interaction.edit_original_response(embed=embed, view=v, attachments=[game_card])
+
+        elif choice == "flags":
+            flag, country = random.choice(FLAGS)
+            wrong = random.sample([c for f, c in FLAGS if c != country], 3)
+            options = [country] + wrong
+            v = QuizChoiceView(user.id, cid, "🚩 خمن العلم", f"ما الدولة التي يمثلها هذا العلم؟\n\n{flag}", country, options)
+            register_game(cid, user.id, "خمن العلم", v)
+            embed = v.build_embed()
+            embed.set_image(url="attachment://mjrm_member_card.png")
+            await interaction.edit_original_response(embed=embed, view=v, attachments=[game_card])
+
+        elif choice == "currencies":
+            country, curr = random.choice(CURRENCIES)
+            wrong = random.sample([c for _, c in CURRENCIES if c != curr], 3)
+            options = [curr] + wrong
+            v = QuizChoiceView(user.id, cid, "💱 عملات الدول", f"ما عملة {country}؟", curr, options)
+            register_game(cid, user.id, "عملات الدول", v)
+            embed = v.build_embed()
+            embed.set_image(url="attachment://mjrm_member_card.png")
+            await interaction.edit_original_response(embed=embed, view=v, attachments=[game_card])
+
+        elif choice == "quickmath":
+            v = QuickMathView(user.id, cid)
+            register_game(cid, user.id, "الحساب السريع", v)
+            embed = v.build_embed()
+            embed.set_image(url="attachment://mjrm_member_card.png")
+            await interaction.edit_original_response(embed=embed, view=v, attachments=[game_card])
+
+        elif choice == "fasttype":
+            v = FastTypingView(user.id, cid)
+            register_game(cid, user.id, "أسرع كتابة", v)
+            embed = v.build_embed()
+            embed.set_image(url="attachment://mjrm_member_card.png")
+            await interaction.edit_original_response(embed=embed, view=v, attachments=[game_card])
+
+        elif choice == "proverb":
+            start, end = random.choice(PROVERBS)
+            v = QuizChoiceView(user.id, cid, "📜 أكمل المثل", f"أكمل: {start} ...", end, [end] + random.sample([e for s, e in PROVERBS if e != end], min(3, len(PROVERBS)-1)))
+            register_game(cid, user.id, "أكمل المثل", v)
+            embed = v.build_embed()
+            embed.set_image(url="attachment://mjrm_member_card.png")
+            await interaction.edit_original_response(embed=embed, view=v, attachments=[game_card])
+
+        elif choice == "cultural":
+            q, correct, opts = random.choice(CULTURAL_QUESTIONS)
+            v = QuizChoiceView(user.id, cid, "💡 أسئلة ثقافية", q, correct, opts)
+            register_game(cid, user.id, "أسئلة ثقافية", v)
+            embed = v.build_embed()
+            embed.set_image(url="attachment://mjrm_member_card.png")
+            await interaction.edit_original_response(embed=embed, view=v, attachments=[game_card])
+
+        elif choice == "quote":
+            quote, author = random.choice(QUOTES)
+            wrong = random.sample([a for q, a in QUOTES if a != author], min(3, len(QUOTES)-1))
+            options = [author] + wrong
+            v = QuizChoiceView(user.id, cid, "💬 من القائل؟", f'"{quote}"', author, options)
+            register_game(cid, user.id, "من القائل؟", v)
+            embed = v.build_embed()
+            embed.set_image(url="attachment://mjrm_member_card.png")
+            await interaction.edit_original_response(embed=embed, view=v, attachments=[game_card])
+
             await interaction.edit_original_response(embed=game_embed, view=v, attachments=[game_card])
 
+
+
+        elif choice == "numrace":
+            v = NumberRaceView(user.id, cid)
+            register_game(cid, user.id, "سباق الأرقام", v)
+            embed = v.build_embed()
+            embed.set_image(url="attachment://mjrm_member_card.png")
+            await interaction.edit_original_response(embed=embed, view=v, attachments=[game_card])
+
+        elif choice == "truefalse":
+            v = TrueFalseView(user.id, cid)
+            register_game(cid, user.id, "صح أو خطأ", v)
+            embed = v.build_embed()
+            embed.set_image(url="attachment://mjrm_member_card.png")
+            await interaction.edit_original_response(embed=embed, view=v, attachments=[game_card])
+
+        elif choice == "wordguess":
+            v = WordGuessView(user.id, cid)
+            register_game(cid, user.id, "خمن الكلمة", v)
+            embed = v.build_embed()
+            embed.set_image(url="attachment://mjrm_member_card.png")
+            await interaction.edit_original_response(embed=embed, view=v, attachments=[game_card])
+
+        elif choice == "multiquiz":
+            v = MultiQuizView(user.id, cid)
+            register_game(cid, user.id, "من الأسرع؟", v)
+            embed = v.build_embed()
+            # Add buttons dynamically
+            for i, opt in enumerate(v.options):
+                btn = discord.ui.Button(label=opt[:80], style=discord.ButtonStyle.secondary)
+                btn.callback = v.make_cb(opt)
+                v.add_item(btn)
+            embed.set_image(url="attachment://mjrm_member_card.png")
+            await interaction.edit_original_response(embed=embed, view=v, attachments=[game_card])
 
 class GamesHubView(discord.ui.View):
     def __init__(self, launcher: discord.Member, channel_id: int, http_session: aiohttp.ClientSession | None = None):
@@ -1709,7 +2319,7 @@ async def on_ready():
         except Exception as e:
             print(f"⚠️ خطأ أثناء مزامنة الأوامر: {e}")
     try:
-        await bot.change_presence(activity=discord.Game(name="Mjrm Games | /games"))
+        await bot.change_presence(activity=discord.Game(name="✦ Mjrm Games | /games"))
     except Exception:
         pass
     print(f"🚀 Mjrm Games Ready on Railway: {bot.user}")
@@ -1748,10 +2358,14 @@ async def games_cmd(interaction: discord.Interaction):
                 f"مرحباً بك في صالة ألعاب **{server_name}**!\n"
                 "اختر لعبتك من القائمة أدناه، واستمتع بتجربة Mjrm Games:\n\n"
                 "**👥 الألعاب الجماعية:**\n"
-                "🔪 **المافيا** • 🕵️ **برا السالفة** • 👑 **الروليت الملكي** • 🤔 **لو خيروك**\n\n"
-                "**⚡ الألعاب الفردية والتحديات:**\n"
+                "🔪 **المافيا** • 🕵️ **برا السالفة** • 👑 **الروليت الملكي** • 🤔 **لو خيروك**\n"
+                "🏛️ **عواصم الدول** • 🚩 **خمن العلم** • 💱 **عملات الدول** • 📜 **أكمل المثل**\n"
+                "💡 **أسئلة ثقافية** • 💬 **من القائل؟** • 🔢 **سباق الأرقام**\n"
+                "✅ **صح أو خطأ** • 🔤 **خمن الكلمة** • 🧠 **من الأسرع؟**\n\n"
+                "**⚡ ألعاب السرعة والتحديات:**\n"
                 "❌ **إكس أو** • ✂️ **حجرة ورقة مقص** • 🔢 **تخمين الرقم** • 🎰 **عجلة الحظ**\n"
-                "🧠 **تحدي العباقرة** • 💎 **صيد الكنز** • 👑 **مملكة الخونة**\n\n"
+                "⚡ **الحساب السريع** • ⌨️ **أسرع كتابة** • 🧠 **تحدي العباقرة**\n"
+                "💎 **صيد الكنز** • 👑 **مملكة الخونة**\n\n"
                 "⚔️ لتحدي صديق: اضغط زر **تحدي صديق**\n"
                 "🛑 لإنهاء لعبة جارية: `/endgame`"
             ),
@@ -1903,4 +2517,3 @@ if __name__ == "__main__":
     token = os.environ.get("DISCORD_TOKEN", "").strip()
     if not token:
         raise RuntimeError("متغير DISCORD_TOKEN غير مضبوط في Railway Variables")
-    bot.run(token, log_handler=None)
