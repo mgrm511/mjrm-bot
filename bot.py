@@ -553,3 +553,4 @@ async def ping_cmd(i: discord.Interaction): await i.response.send_message(f"🏓
 
 if __name__ == "__main__":
     if TOKEN := os.environ.get("DISCORD_TOKEN"): bot.run(TOKEN)
+
