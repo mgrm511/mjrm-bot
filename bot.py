@@ -1659,6 +1659,7 @@ class GamesHubView(discord.ui.View):
 # ===================== إعداد البوت والترحيب والأوامر =====================
 intents = discord.Intents.default()
 intents.members = True
+intents.message_content = True
 
 
 class MjrmGamesBot(commands.Bot):
