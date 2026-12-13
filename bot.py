@@ -3,6 +3,7 @@ import io
 import json
 import random
 import asyncio
+import threading
 import aiohttp
 from PIL import Image, ImageDraw, ImageFont
 import discord
@@ -15,31 +16,45 @@ except ImportError:
     pass
 
 DATA_FILE = "scores.json"
+SCORE_LOCK = threading.Lock()
 ACTIVE_GAMES: dict[int, dict] = {}
 
 
 def load_scores() -> dict:
-    if not os.path.exists(DATA_FILE):
-        return {}
-    try:
-        with open(DATA_FILE, "r", encoding="utf-8") as f:
-            data = json.load(f)
-            return data if isinstance(data, dict) else {}
-    except Exception:
-        return {}
+    with SCORE_LOCK:
+        if not os.path.exists(DATA_FILE):
+            return {}
+        try:
+            with open(DATA_FILE, "r", encoding="utf-8") as f:
+                data = json.load(f)
+                return data if isinstance(data, dict) else {}
+        except Exception:
+            return {}
 
 
 def save_scores(scores: dict) -> None:
-    with open(DATA_FILE, "w", encoding="utf-8") as f:
-        json.dump(scores, f, indent=4, ensure_ascii=False)
+    with SCORE_LOCK:
+        with open(DATA_FILE, "w", encoding="utf-8") as f:
+            json.dump(scores, f, indent=4, ensure_ascii=False)
 
 
 def add_points(user_id: int, amount: int) -> int:
-    scores = load_scores()
-    uid = str(user_id)
-    scores[uid] = max(0, int(scores.get(uid, 0)) + amount)
-    save_scores(scores)
-    return scores[uid]
+    with SCORE_LOCK:
+        if not os.path.exists(DATA_FILE):
+            scores = {}
+        else:
+            try:
+                with open(DATA_FILE, "r", encoding="utf-8") as f:
+                    raw = json.load(f)
+                    scores = raw if isinstance(raw, dict) else {}
+            except Exception:
+                scores = {}
+
+        uid = str(user_id)
+        scores[uid] = max(0, int(scores.get(uid, 0)) + amount)
+        with open(DATA_FILE, "w", encoding="utf-8") as f:
+            json.dump(scores, f, indent=4, ensure_ascii=False)
+        return scores[uid]
 
 
 def register_game(channel_id: int, host_id: int, name: str, view: discord.ui.View) -> None:
@@ -56,14 +71,6 @@ def clear_game(channel_id: int, view: discord.ui.View | None = None) -> None:
         return
     if view is None or current.get("view") is view:
         ACTIVE_GAMES.pop(channel_id, None)
-
-
-ROLE_VISUALS = {
-    "مافيا": ("MAFIA", (220, 38, 38), "Eliminate citizens secretly at night"),
-    "طبيب": ("DOCTOR", (22, 163, 74), "Protect one player every night"),
-    "محقق": ("DETECTIVE", (37, 99, 235), "Investigate suspects every night"),
-    "مواطن": ("CITIZEN", (217, 119, 6), "Vote out the Mafia during the day"),
-}
 
 
 def get_font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
@@ -84,7 +91,34 @@ def get_font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont | ImageFon
         return ImageFont.load_default()
 
 
-async def create_role_card(member: discord.Member, role_key: str) -> discord.File:
+async def fetch_avatar_image(session: aiohttp.ClientSession | None, member: discord.Member, size: int, fallback_color: tuple[int, int, int]) -> Image.Image:
+    try:
+        avatar_url = member.display_avatar.replace(size=256).url
+        timeout = aiohttp.ClientTimeout(total=6)
+        if session and not session.closed:
+            async with session.get(avatar_url, timeout=timeout) as resp:
+                resp.raise_for_status()
+                avatar_bytes = await resp.read()
+        else:
+            async with aiohttp.ClientSession(timeout=timeout) as temp_session:
+                async with temp_session.get(avatar_url) as resp:
+                    resp.raise_for_status()
+                    avatar_bytes = await resp.read()
+        return Image.open(io.BytesIO(avatar_bytes)).convert("RGBA").resize((size, size), Image.Resampling.LANCZOS)
+    except Exception:
+        return Image.new("RGBA", (size, size), (*fallback_color, 255))
+
+
+# ===================== بطاقات صور المافيا =====================
+ROLE_VISUALS = {
+    "مافيا": ("MAFIA", (220, 38, 38), "Eliminate citizens secretly at night"),
+    "طبيب": ("DOCTOR", (22, 163, 74), "Protect one player every night"),
+    "محقق": ("DETECTIVE", (37, 99, 235), "Investigate suspects every night"),
+    "مواطن": ("CITIZEN", (217, 119, 6), "Vote out the Mafia during the day"),
+}
+
+
+async def create_role_card(member: discord.Member, role_key: str, session: aiohttp.ClientSession | None = None) -> discord.File:
     title_en, accent_color, subtitle_en = ROLE_VISUALS[role_key]
     width, height = 760, 300
 
@@ -107,15 +141,7 @@ async def create_role_card(member: discord.Member, role_key: str) -> discord.Fil
     draw.rounded_rectangle([4, 4, width - 5, height - 5], radius=18, outline=accent_color, width=4)
     draw.rounded_rectangle([14, 20, 26, height - 20], radius=6, fill=accent_color)
 
-    try:
-        avatar_url = member.display_avatar.replace(size=256).url
-        async with aiohttp.ClientSession() as session:
-            async with session.get(avatar_url, timeout=aiohttp.ClientTimeout(total=10)) as resp:
-                resp.raise_for_status()
-                avatar_bytes = await resp.read()
-        avatar_img = Image.open(io.BytesIO(avatar_bytes)).convert("RGBA").resize((156, 156))
-    except Exception:
-        avatar_img = Image.new("RGBA", (156, 156), (40, 44, 60, 255))
+    avatar_img = await fetch_avatar_image(session, member, 156, (40, 44, 60))
 
     ax, ay = 52, 72
     draw.ellipse((ax - 8, ay - 8, ax + 164, ay + 164), outline=accent_color, width=4)
@@ -155,6 +181,91 @@ async def create_role_card(member: discord.Member, role_key: str) -> discord.Fil
     return discord.File(fp=buf, filename="mjrm_role_card.png")
 
 
+# ===================== بطاقة الترحيب للضيوف =====================
+async def create_welcome_card(member: discord.Member, session: aiohttp.ClientSession | None = None) -> discord.File:
+    width, height = 800, 320
+    accent = (99, 102, 241)  # بنفسجي/أزرق أنيق
+
+    img = Image.new("RGBA", (width, height), (13, 16, 26, 255))
+    draw = ImageDraw.Draw(img)
+
+    for y in range(height):
+        ratio = y / height
+        r = int(13 + 22 * (1 - ratio))
+        g = int(16 + 24 * (1 - ratio))
+        b = int(26 + 55 * (1 - ratio))
+        draw.line([(0, y), (width, y)], fill=(r, g, b, 255))
+
+    for x in range(0, width, 40):
+        draw.line([(x, 0), (x, height)], fill=(255, 255, 255, 7), width=1)
+    for y in range(0, height, 40):
+        draw.line([(0, y), (width, y)], fill=(255, 255, 255, 7), width=1)
+
+    draw.rounded_rectangle([4, 4, width - 5, height - 5], radius=20, outline=accent, width=4)
+    draw.rounded_rectangle([16, 24, 28, height - 24], radius=6, fill=accent)
+
+    avatar_img = await fetch_avatar_image(session, member, 164, (55, 65, 115))
+
+    ax, ay = 56, 78
+    draw.ellipse((ax - 8, ay - 8, ax + 172, ay + 172), outline=accent, width=4)
+    draw.ellipse((ax - 3, ay - 3, ax + 167, ay + 167), fill=(24, 28, 42, 255))
+
+    mask = Image.new("L", (164, 164), 0)
+    ImageDraw.Draw(mask).ellipse((0, 0, 164, 164), fill=255)
+    img.paste(avatar_img, (ax, ay), mask)
+
+    font_top = get_font(16, bold=True)
+    font_welcome = get_font(38, bold=True)
+    font_user = get_font(26, bold=True)
+    font_server = get_font(19, bold=False)
+
+    server_name = member.guild.name if getattr(member, "guild", None) else "DISCORD SERVER"
+    clean_name = "".join(c for c in member.display_name if ord(c) < 0x10000)[:22] or member.name[:22]
+    clean_server = "".join(c for c in server_name if ord(c) < 0x10000)[:28] or "SERVER"
+
+    draw.text((255, 34), "MJRM GAMES  •  NEW MEMBER", fill=(165, 180, 252), font=font_top)
+    draw.line([(255, 64), (width - 40, 64)], fill=(255, 255, 255, 28), width=2)
+
+    draw.text((255, 82), "WELCOME", fill=(255, 255, 255), font=font_welcome)
+    draw.text((255, 142), clean_name, fill=(129, 140, 248), font=font_user)
+
+    draw.rounded_rectangle(
+        [255, 195, width - 40, 255],
+        radius=12,
+        fill=(255, 255, 255, 16),
+        outline=(99, 102, 241, 110),
+        width=1,
+    )
+    draw.text((272, 214), f"Server: {clean_server}", fill=(226, 232, 240), font=font_server)
+
+    buf = io.BytesIO()
+    img.save(buf, format="PNG", optimize=True)
+    buf.seek(0)
+    return discord.File(fp=buf, filename="mjrm_welcome.png")
+
+
+def find_welcome_channel(guild: discord.Guild) -> discord.TextChannel | None:
+    env_cid = os.environ.get("WELCOME_CHANNEL_ID", "").strip()
+    if env_cid.isdigit():
+        ch = guild.get_channel(int(env_cid))
+        if isinstance(ch, discord.TextChannel):
+            return ch
+
+    preferred_names = ("welcome", "الترحيب", "ترحيب", "welcomes", "هلا", "المستجدين")
+    for ch in guild.text_channels:
+        cname = ch.name.lower().strip()
+        if cname in preferred_names:
+            return ch
+
+    for ch in guild.text_channels:
+        cname = ch.name.lower()
+        if "welcome" in cname or "ترحيب" in cname:
+            return ch
+
+    return guild.system_channel if isinstance(guild.system_channel, discord.TextChannel) else None
+
+
+# ===================== الأساس المشترك للألعاب =====================
 class BaseGameView(discord.ui.View):
     def __init__(self, *, timeout: float | None = 180, channel_id: int | None = None):
         super().__init__(timeout=timeout)
@@ -603,11 +714,12 @@ class MafiaDayVoteView(BaseGameView):
 
 
 class MafiaGameView(BaseGameView):
-    def __init__(self, host: discord.Member, players: dict[int, discord.Member], channel_id: int):
+    def __init__(self, host: discord.Member, players: dict[int, discord.Member], channel_id: int, http_session: aiohttp.ClientSession | None = None):
         super().__init__(timeout=600, channel_id=channel_id)
         self.host = host
         self.all_players = dict(players)
         self.alive = dict(players)
+        self.http_session = http_session
         self.roles: dict[int, str] = {}
         self.phase = "night"
         self.round_num = 1
@@ -761,10 +873,13 @@ class MafiaGameView(BaseGameView):
             await interaction.response.send_message("❌ لست في اللعبة!", ephemeral=True)
             return
         await interaction.response.defer(ephemeral=True)
-        rk = self.roles[uid]
-        title, desc = ROLE_INFO[rk]
-        card = await create_role_card(self.all_players[uid], rk)
-        await interaction.followup.send(content=f"🎭 **دورك: {title}**\n{desc}", file=card, ephemeral=True)
+        try:
+            rk = self.roles[uid]
+            title, desc = ROLE_INFO[rk]
+            card = await create_role_card(self.all_players[uid], rk, self.http_session)
+            await interaction.followup.send(content=f"🎭 **دورك: {title}**\n{desc}", file=card, ephemeral=True)
+        except Exception:
+            await interaction.followup.send("⚠️ تعذر إرسال البطاقة حالياً، حاول مرة أخرى.", ephemeral=True)
 
     @discord.ui.button(label="مهمتي الليلية", emoji="🌙", style=discord.ButtonStyle.danger)
     async def night_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
@@ -793,9 +908,10 @@ class MafiaGameView(BaseGameView):
 
 
 class MafiaLobbyView(BaseGameView):
-    def __init__(self, host: discord.Member, channel_id: int):
+    def __init__(self, host: discord.Member, channel_id: int, http_session: aiohttp.ClientSession | None = None):
         super().__init__(timeout=240, channel_id=channel_id)
         self.host = host
+        self.http_session = http_session
         self.players: dict[int, discord.Member] = {host.id: host}
         self.started = False
 
@@ -824,7 +940,7 @@ class MafiaLobbyView(BaseGameView):
             await interaction.response.send_message("⚠️ تحتاج 4 لاعبين على الأقل وأن تكون المنظم!", ephemeral=True)
             return
         self.started = True
-        gv = MafiaGameView(self.host, self.players, self.channel_id)
+        gv = MafiaGameView(self.host, self.players, self.channel_id, self.http_session)
         gv.channel = interaction.channel
         register_game(self.channel_id, self.host.id, "المافيا", gv)
         embed = discord.Embed(
@@ -876,15 +992,18 @@ class RoyalRouletteLobby(BaseGameView):
         alive = list(self.players.values())
         rnd = 1
         while len(alive) > 1 and not self.force_closed:
-            await asyncio.sleep(3)
+            await asyncio.sleep(2.5)
             if self.force_closed:
                 break
             killer = random.choice(alive)
             victim = random.choice([p for p in alive if p.id != killer.id])
             alive.remove(victim)
-            await interaction.followup.send(
-                f"💣 **الجولة {rnd}:** {killer.mention} أقصى {victim.mention}! (المتبقي: `{len(alive)}`)"
-            )
+            try:
+                await interaction.followup.send(
+                    f"💣 **الجولة {rnd}:** {killer.mention} أقصى {victim.mention}! (المتبقي: `{len(alive)}`)"
+                )
+            except Exception:
+                pass
             rnd += 1
 
         clear_game(self.channel_id, self)
@@ -895,7 +1014,10 @@ class RoyalRouletteLobby(BaseGameView):
                 description=f"🎉 {winner.mention} ربح **100 نقطة** (رصيده: `{add_points(winner.id, 100)}`)",
                 color=discord.Color.gold(),
             )
-            await interaction.followup.send(embed=win_embed)
+            try:
+                await interaction.followup.send(embed=win_embed)
+            except Exception:
+                pass
 
 
 # ===================== 8. برا السالفة =====================
@@ -1055,13 +1177,86 @@ class SpyLobbyView(BaseGameView):
         await interaction.response.edit_message(embed=embed, view=rv)
 
 
-# ===================== 9. قائمة الألعاب المركزية (/games) =====================
+# ===================== 9. تحدي صديق من داخل القائمة =====================
+class FriendChallengeModal(discord.ui.Modal, title="⚔️ تحدي صديق"):
+    friend_input = discord.ui.TextInput(
+        label="اكتب ID الصديق أو اسمه في السيرفر",
+        placeholder="مثال: 123456789012345678 أو اسم الصديق",
+        required=True,
+        max_length=100,
+    )
+    game_type = discord.ui.TextInput(
+        label="نوع اللعبة (اكتب: xo أو rps)",
+        placeholder="xo = إكس أو | rps = حجرة ورقة مقص",
+        default="xo",
+        required=True,
+        max_length=10,
+    )
+
+    def __init__(self, challenger: discord.Member, channel_id: int):
+        super().__init__()
+        self.challenger = challenger
+        self.channel_id = channel_id
+
+    def _find_member(self, guild: discord.Guild | None, raw: str) -> discord.Member | None:
+        if not guild:
+            return None
+        cleaned = raw.strip().lstrip("<@!").rstrip(">")
+        if cleaned.isdigit():
+            member = guild.get_member(int(cleaned))
+            if member:
+                return member
+        lower_raw = raw.strip().lower()
+        for m in guild.members:
+            if m.name.lower() == lower_raw or m.display_name.lower() == lower_raw:
+                return m
+        return None
+
+    async def on_submit(self, interaction: discord.Interaction):
+        if self.channel_id in ACTIVE_GAMES:
+            active_name = ACTIVE_GAMES[self.channel_id]["name"]
+            await interaction.response.send_message(
+                f"⚠️ توجد لعبة نشطة حالياً (**{active_name}**). أنهِها عبر `/endgame` أولاً.",
+                ephemeral=True,
+            )
+            return
+
+        opponent = self._find_member(interaction.guild, self.friend_input.value)
+        if not opponent or opponent.bot or opponent.id == self.challenger.id:
+            await interaction.response.send_message(
+                "❌ لم يتم العثور على صديق صالح! تأكد من كتابة ID الصديق أو اسمه بشكل صحيح.",
+                ephemeral=True,
+            )
+            return
+
+        gtype = self.game_type.value.strip().lower()
+        if gtype in ("rps", "حجرة", "حجرة ورقة مقص"):
+            v = RPSChallengeView(self.challenger, opponent, self.channel_id)
+            register_game(self.channel_id, self.challenger.id, "حجرة ورقة مقص", v)
+            embed = discord.Embed(
+                title="⚔️ Mjrm Games | تحدي حجرة ورقة مقص",
+                description=f"{self.challenger.mention} يتحدى {opponent.mention}! اختر حركتك بالأسفل.",
+                color=discord.Color.blurple(),
+            )
+            await interaction.response.edit_message(content=None, embed=embed, view=v)
+        else:
+            v = XOView(self.challenger, opponent, self.channel_id)
+            register_game(self.channel_id, self.challenger.id, "إكس أو", v)
+            await interaction.response.edit_message(
+                content=f"⚔️ **تحدي إكس أو:** {self.challenger.mention} (❌) ضد {opponent.mention} (⭕)\n🎮 **الدور الآن على: {self.challenger.mention}**",
+                embed=None,
+                view=v,
+            )
+
+
+# ===================== 10. قائمة الألعاب المركزية (/games) =====================
 class GamesSelectMenu(discord.ui.Select):
-    def __init__(self, launcher_id: int):
+    def __init__(self, launcher_id: int, http_session: aiohttp.ClientSession | None = None):
         self.launcher_id = launcher_id
+        self.http_session = http_session
         options = [
             discord.SelectOption(
-                label="لعبة المافيا (بطاقات صور)",
+                label="لعبة المافيا",
                 value="mafia",
                 description="4-12 لاعب • أدوار سرية بصور مخصصة",
                 emoji="🔪",
@@ -1079,15 +1274,15 @@ class GamesSelectMenu(discord.ui.Select):
                 emoji="👑",
             ),
             discord.SelectOption(
-                label="إكس أو (XO)",
+                label="إكس أو (ضد البوت)",
                 value="xo",
-                description="تحدي ذكي ضد البوت أو ضد صديق (/xo)",
+                description="تحدي ذكي ضد البوت بضغطة واحدة",
                 emoji="❌",
             ),
             discord.SelectOption(
-                label="حجرة ورقة مقص",
+                label="حجرة ورقة مقص (ضد البوت)",
                 value="rps",
-                description="جولة سريعة ضد البوت أو صديق (/rps)",
+                description="جولة سريعة ضد البوت واربح 20 نقطة",
                 emoji="✂️",
             ),
             discord.SelectOption(
@@ -1131,7 +1326,7 @@ class GamesSelectMenu(discord.ui.Select):
         user = interaction.user
 
         if choice == "mafia":
-            v = MafiaLobbyView(user, cid)
+            v = MafiaLobbyView(user, cid, self.http_session)
             register_game(cid, user.id, "المافيا", v)
             await interaction.response.edit_message(embed=v.build_embed(), view=v)
 
@@ -1199,10 +1394,18 @@ class GamesSelectMenu(discord.ui.Select):
 
 
 class GamesHubView(discord.ui.View):
-    def __init__(self, launcher: discord.Member):
+    def __init__(self, launcher: discord.Member, channel_id: int, http_session: aiohttp.ClientSession | None = None):
         super().__init__(timeout=180)
         self.launcher = launcher
-        self.add_item(GamesSelectMenu(launcher.id))
+        self.channel_id = channel_id
+        self.add_item(GamesSelectMenu(launcher.id, http_session))
+
+    @discord.ui.button(label="تحدي صديق", emoji="⚔️", style=discord.ButtonStyle.primary, row=1)
+    async def challenge_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if interaction.user.id != self.launcher.id:
+            await interaction.response.send_message("❌ هذه القائمة لصاحب الأمر فقط!", ephemeral=True)
+            return
+        await interaction.response.send_modal(FriendChallengeModal(self.launcher, self.channel_id))
 
     @discord.ui.button(label="رصيدي", emoji="💰", style=discord.ButtonStyle.secondary, row=1)
     async def bal_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
@@ -1228,22 +1431,71 @@ class GamesHubView(discord.ui.View):
         if interaction.user.id != self.launcher.id:
             await interaction.response.send_message("❌ صاحب القائمة فقط يمكنه إغلاقها!", ephemeral=True)
             return
-        await interaction.message.delete()
+        try:
+            await interaction.message.delete()
+        except Exception:
+            await interaction.response.send_message("✅ تم إغلاق القائمة.", ephemeral=True)
 
 
-# ===================== إعداد البوت والأوامر =====================
+# ===================== إعداد البوت والترحيب والأوامر =====================
 intents = discord.Intents.default()
-bot = commands.Bot(command_prefix="!", intents=intents)
+intents.members = True
+
+
+class MjrmGamesBot(commands.Bot):
+    def __init__(self):
+        super().__init__(command_prefix="!", intents=intents)
+        self.http_session: aiohttp.ClientSession | None = None
+        self.synced_once = False
+
+    async def setup_hook(self):
+        self.http_session = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10))
+
+    async def close(self):
+        if self.http_session and not self.http_session.closed:
+            await self.http_session.close()
+        await super().close()
+
+
+bot = MjrmGamesBot()
 
 
 @bot.event
 async def on_ready():
-    await bot.tree.sync()
-    await bot.change_presence(activity=discord.Game(name="Mjrm Games | /games"))
-    print(f"🚀 Mjrm Games Ready: {bot.user}")
+    if not bot.synced_once:
+        try:
+            await bot.tree.sync()
+            bot.synced_once = True
+        except Exception as e:
+            print(f"⚠️ خطأ أثناء مزامنة الأوامر: {e}")
+    try:
+        await bot.change_presence(activity=discord.Game(name="Mjrm Games | /games"))
+    except Exception:
+        pass
+    print(f"🚀 Mjrm Games Ready on Railway: {bot.user}")
 
 
-@bot.tree.command(name="games", description="فتح مركز ألعاب Mjrm Games التفاعلي")
+@bot.event
+async def on_member_join(member: discord.Member):
+    if member.bot:
+        return
+    channel = find_welcome_channel(member.guild)
+    if not channel:
+        return
+    try:
+        card = await create_welcome_card(member, bot.http_session)
+        embed = discord.Embed(
+            title=f"🎉 أهلاً بك في {member.guild.name}!",
+            description=f"مرحباً {member.mention} في سيرفر **{member.guild.name}**!\nاستمتع بالألعاب عبر أمر `/games`.",
+            color=discord.Color.blurple(),
+        )
+        embed.set_image(url="attachment://mjrm_welcome.png")
+        await channel.send(content=member.mention, embed=embed, file=card)
+    except Exception as e:
+        print(f"⚠️ تعذر إرسال الترحيب للعضو {member.id}: {e}")
+
+
+@bot.tree.command(name="games", description="فتح قائمة الألعاب التفاعلية واختيار لعبتك بالضغط")
 async def games_cmd(interaction: discord.Interaction):
     pts = load_scores().get(str(interaction.user.id), 0)
     server_name = interaction.guild.name if interaction.guild else "الرسائل الخاصة"
@@ -1256,14 +1508,18 @@ async def games_cmd(interaction: discord.Interaction):
             "🔪 **المافيا** • 🕵️ **برا السالفة** • 👑 **الروليت الملكي** • 🤔 **لو خيروك**\n\n"
             "**⚡ الألعاب الفردية والتحديات:**\n"
             "❌ **إكس أو** • ✂️ **حجرة ورقة مقص** • 🔢 **تخمين الرقم** • 🎰 **عجلة الحظ**\n\n"
+            "⚔️ لتحدي صديق في إكس أو أو حجرة ورقة مقص: اضغط زر **تحدي صديق**\n"
             "🛑 لإغلاق أي لعبة جارية في الروم: `/endgame`"
         ),
         color=discord.Color.blurple(),
     )
-    embed.set_footer(text=f"رصيدك: {pts} نقطة • تحدي صديق مباشرة عبر /xo أو /rps")
+    embed.set_footer(text=f"رصيدك: {pts} نقطة • جميع الألعاب تُدار من قائمة /games")
     if interaction.guild and interaction.guild.icon:
         embed.set_thumbnail(url=interaction.guild.icon.url)
-    await interaction.response.send_message(embed=embed, view=GamesHubView(interaction.user))
+    await interaction.response.send_message(
+        embed=embed,
+        view=GamesHubView(interaction.user, interaction.channel_id, bot.http_session),
+    )
 
 
 @bot.tree.command(name="endgame", description="إنهاء وإغلاق اللعبة الحالية في هذه القناة")
@@ -1298,131 +1554,14 @@ async def endgame_cmd(interaction: discord.Interaction):
     await interaction.response.send_message(embed=embed)
 
 
-@bot.tree.command(name="help", description="دليل أوامر Mjrm Games")
-async def help_cmd(interaction: discord.Interaction):
-    embed = discord.Embed(
-        title="📖 دليل Mjrm Games",
-        description=(
-            "• `/games` — فتح قائمة الألعاب التفاعلية والاختيار بالضغط\n"
-            "• `/endgame` — إنهاء وإغلاق اللعبة الحالية في القناة\n"
-            "• `/xo @صديق` — تحدي صديق في إكس أو\n"
-            "• `/rps @صديق` — تحدي صديق في حجرة ورقة مقص\n"
-            "• `/balance` — عرض رصيد النقاط\n"
-            "• `/top` — عرض قائمة المتصدرين\n"
-            "• `/ping` — فحص سرعة استجابة البوت"
-        ),
-        color=discord.Color.blurple(),
-    )
-    await interaction.response.send_message(embed=embed)
-
-
-@bot.tree.command(name="mafia", description="لعبة المافيا مع بطاقات الصور")
-async def mafia_cmd(interaction: discord.Interaction):
-    if interaction.channel_id in ACTIVE_GAMES:
-        await interaction.response.send_message("⚠️ توجد لعبة نشطة بالفعل! أنهِها عبر `/endgame` أولاً.", ephemeral=True)
-        return
-    v = MafiaLobbyView(interaction.user, interaction.channel_id)
-    register_game(interaction.channel_id, interaction.user.id, "المافيا", v)
-    await interaction.response.send_message(embed=v.build_embed(), view=v)
-
-
-@bot.tree.command(name="spy", description="لعبة برا السالفة")
-async def spy_cmd(interaction: discord.Interaction):
-    if interaction.channel_id in ACTIVE_GAMES:
-        await interaction.response.send_message("⚠️ توجد لعبة نشطة بالفعل! أنهِها عبر `/endgame` أولاً.", ephemeral=True)
-        return
-    v = SpyLobbyView(interaction.user, interaction.channel_id)
-    register_game(interaction.channel_id, interaction.user.id, "برا السالفة", v)
-    await interaction.response.send_message(embed=v.build_embed(), view=v)
-
-
-@bot.tree.command(name="royal", description="الروليت الملكي الجماعي")
-async def royal_cmd(interaction: discord.Interaction):
-    if interaction.channel_id in ACTIVE_GAMES:
-        await interaction.response.send_message("⚠️ توجد لعبة نشطة بالفعل! أنهِها عبر `/endgame` أولاً.", ephemeral=True)
-        return
-    v = RoyalRouletteLobby(interaction.user, interaction.channel_id)
-    register_game(interaction.channel_id, interaction.user.id, "الروليت الملكي", v)
-    await interaction.response.send_message(embed=v.build_embed(), view=v)
-
-
-@bot.tree.command(name="xo", description="إكس أو ضد صديق أو البوت")
-async def xo_cmd(interaction: discord.Interaction, opponent: discord.Member = None):
-    if opponent and (opponent.bot or opponent.id == interaction.user.id):
-        await interaction.response.send_message("❌ خصم غير صالح!", ephemeral=True)
-        return
-    if interaction.channel_id in ACTIVE_GAMES:
-        await interaction.response.send_message("⚠️ توجد لعبة نشطة بالفعل! أنهِها عبر `/endgame` أولاً.", ephemeral=True)
-        return
-    v = XOView(interaction.user, opponent, interaction.channel_id)
-    register_game(interaction.channel_id, interaction.user.id, "إكس أو", v)
-    await interaction.response.send_message("🎮 **Mjrm Games | إكس أو:**", view=v)
-
-
-@bot.tree.command(name="rps", description="حجرة ورقة مقص")
-async def rps_cmd(interaction: discord.Interaction, opponent: discord.Member = None):
-    if opponent and (opponent.bot or opponent.id == interaction.user.id):
-        await interaction.response.send_message("❌ خصم غير صالح!", ephemeral=True)
-        return
-    if interaction.channel_id in ACTIVE_GAMES:
-        await interaction.response.send_message("⚠️ توجد لعبة نشطة بالفعل! أنهِها عبر `/endgame` أولاً.", ephemeral=True)
-        return
-    v = RPSChallengeView(interaction.user, opponent, interaction.channel_id)
-    register_game(interaction.channel_id, interaction.user.id, "حجرة ورقة مقص", v)
-    await interaction.response.send_message(
-        embed=discord.Embed(title="✂️ حجرة ورقة مقص", color=discord.Color.blurple()),
-        view=v,
-    )
-
-
-@bot.tree.command(name="guess", description="خمن الرقم 1-10")
-async def guess_cmd(interaction: discord.Interaction):
-    if interaction.channel_id in ACTIVE_GAMES:
-        await interaction.response.send_message("⚠️ توجد لعبة نشطة بالفعل! أنهِها عبر `/endgame` أولاً.", ephemeral=True)
-        return
-    v = GuessView(interaction.user.id, interaction.channel_id)
-    register_game(interaction.channel_id, interaction.user.id, "تخمين الرقم", v)
-    await interaction.response.send_message("🔢 **اختر الرقم:**", view=v)
-
-
-@bot.tree.command(name="wyr", description="لو خيروك")
-async def wyr_cmd(interaction: discord.Interaction):
-    if interaction.channel_id in ACTIVE_GAMES:
-        await interaction.response.send_message("⚠️ توجد لعبة نشطة بالفعل! أنهِها عبر `/endgame` أولاً.", ephemeral=True)
-        return
-    q1, q2 = random.choice(
-        [
-            ("بدون إنترنت سنة", "بدون جوال سنة"),
-            ("الطيران", "الاختفاء"),
-            ("مليون الآن", "10 مليون بعد 10 سنوات"),
-        ]
-    )
-    v = WYRView(q1, q2, interaction.channel_id)
-    register_game(interaction.channel_id, interaction.user.id, "لو خيروك", v)
-    await interaction.response.send_message(embed=v.build_embed(), view=v)
-
-
-@bot.tree.command(name="roulette", description="عجلة الحظ")
-async def roulette_cmd(interaction: discord.Interaction):
-    if interaction.channel_id in ACTIVE_GAMES:
-        await interaction.response.send_message("⚠️ توجد لعبة نشطة بالفعل! أنهِها عبر `/endgame` أولاً.", ephemeral=True)
-        return
-    v = RouletteView(interaction.user.id, interaction.channel_id)
-    register_game(interaction.channel_id, interaction.user.id, "عجلة الحظ", v)
-    await interaction.response.send_message(
-        embed=discord.Embed(title="🎰 عجلة الحظ", color=discord.Color.gold()),
-        view=v,
-    )
-
-
-@bot.tree.command(name="balance", description="رصيد النقاط")
+@bot.tree.command(name="balance", description="عرض رصيد النقاط")
 async def balance_cmd(interaction: discord.Interaction, member: discord.Member = None):
     target = member or interaction.user
     pts = load_scores().get(str(target.id), 0)
     await interaction.response.send_message(f"💰 رصيد **{target.display_name}**: **{pts}** نقطة!")
 
 
-@bot.tree.command(name="top", description="المتصدرين")
+@bot.tree.command(name="top", description="عرض قائمة المتصدرين")
 async def top_cmd(interaction: discord.Interaction):
     scores = load_scores()
     if not scores:
@@ -1435,7 +1574,23 @@ async def top_cmd(interaction: discord.Interaction):
     )
 
 
-@bot.tree.command(name="ping", description="سرعة البوت")
+@bot.tree.command(name="help", description="عرض دليل أوامر Mjrm Games")
+async def help_cmd(interaction: discord.Interaction):
+    embed = discord.Embed(
+        title="📖 دليل Mjrm Games",
+        description=(
+            "• `/games` — فتح قائمة الألعاب والبدء بالضغط\n"
+            "• `/endgame` — إنهاء وإغلاق اللعبة الحالية في القناة\n"
+            "• `/balance` — عرض رصيد النقاط\n"
+            "• `/top` — عرض قائمة المتصدرين\n"
+            "• `/ping` — فحص سرعة استجابة البوت"
+        ),
+        color=discord.Color.blurple(),
+    )
+    await interaction.response.send_message(embed=embed)
+
+
+@bot.tree.command(name="ping", description="فحص سرعة استجابة البوت")
 async def ping_cmd(interaction: discord.Interaction):
     await interaction.response.send_message(f"🏓 **{round(bot.latency * 1000)}ms**")
 
