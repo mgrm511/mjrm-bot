@@ -1518,6 +1518,8 @@ class GamesSelectMenu(discord.ui.Select):
             "xo": "TIC TAC TOE", "rps": "ROCK PAPER SCISSORS",
             "guess": "NUMBER GUESS", "wyr": "WOULD YOU RATHER", "roulette": "LUCKY WHEEL", "quiz": "GENIUS CHALLENGE", "treasure": "TREASURE HUNT", "traitor": "KINGDOM OF TRAITORS",
         }
+        # أقرّ بالتفاعل قبل تجهيز بطاقة اللاعب حتى لا تنتهي مهلة Discord.
+        await interaction.response.defer()
         game_card = await create_mjrm_member_card(
             user, "Game Lobby", game_titles.get(choice, "MJRM GAME"),
             "PLAYER AVATAR  •  READY TO PLAY", self.http_session,
@@ -1528,28 +1530,28 @@ class GamesSelectMenu(discord.ui.Select):
             register_game(cid, user.id, "المافيا", v)
             game_embed = v.build_embed()
             game_embed.set_image(url="attachment://mjrm_member_card.png")
-            await interaction.response.edit_message(embed=game_embed, view=v, attachments=[game_card])
+            await interaction.edit_original_response(embed=game_embed, view=v, attachments=[game_card])
 
         elif choice == "spy":
             v = SpyLobbyView(user, cid)
             register_game(cid, user.id, "برا السالفة", v)
             game_embed = v.build_embed()
             game_embed.set_image(url="attachment://mjrm_member_card.png")
-            await interaction.response.edit_message(embed=game_embed, view=v, attachments=[game_card])
+            await interaction.edit_original_response(embed=game_embed, view=v, attachments=[game_card])
 
         elif choice == "royal":
             v = RoyalRouletteLobby(user, cid)
             register_game(cid, user.id, "الروليت الملكي", v)
             game_embed = v.build_embed()
             game_embed.set_image(url="attachment://mjrm_member_card.png")
-            await interaction.response.edit_message(embed=game_embed, view=v, attachments=[game_card])
+            await interaction.edit_original_response(embed=game_embed, view=v, attachments=[game_card])
 
         elif choice == "xo":
             v = XOView(user, None, cid)
             register_game(cid, user.id, "إكس أو", v)
             game_embed = mjrm_embed(title="❌ Mjrm Games | إكس أو", description=f"دورك يا {user.mention} — ابدأ التحدي!", color=discord.Color.blurple())
             game_embed.set_image(url="attachment://mjrm_member_card.png")
-            await interaction.response.edit_message(
+            await interaction.edit_original_response(
                 content=f"🎮 **Mjrm Games | إكس أو — دورك يا {user.mention} (❌):**",
                 embed=game_embed, view=v, attachments=[game_card],
             )
@@ -1563,14 +1565,14 @@ class GamesSelectMenu(discord.ui.Select):
                 color=discord.Color.blurple(),
             )
             embed.set_image(url="attachment://mjrm_member_card.png")
-            await interaction.response.edit_message(content=None, embed=embed, view=v, attachments=[game_card])
+            await interaction.edit_original_response(content=None, embed=embed, view=v, attachments=[game_card])
 
         elif choice == "guess":
             v = GuessView(user.id, cid)
             register_game(cid, user.id, "تخمين الرقم", v)
             game_embed = mjrm_embed(title="🔢 تخمين الرقم", description="اختر الرقم السري بين 1 و 10 — لديك 3 محاولات!", color=discord.Color.blurple())
             game_embed.set_image(url="attachment://mjrm_member_card.png")
-            await interaction.response.edit_message(
+            await interaction.edit_original_response(
                 content="🔢 **اختر الرقم السري بين 1 و 10 (لديك 3 محاولات):**",
                 embed=game_embed, view=v, attachments=[game_card],
             )
@@ -1589,7 +1591,7 @@ class GamesSelectMenu(discord.ui.Select):
             register_game(cid, user.id, "لو خيروك", v)
             game_embed = v.build_embed()
             game_embed.set_image(url="attachment://mjrm_member_card.png")
-            await interaction.response.edit_message(content=None, embed=game_embed, view=v, attachments=[game_card])
+            await interaction.edit_original_response(content=None, embed=game_embed, view=v, attachments=[game_card])
 
         elif choice == "roulette":
             v = RouletteView(user.id, cid)
@@ -1600,7 +1602,7 @@ class GamesSelectMenu(discord.ui.Select):
                 color=discord.Color.gold(),
             )
             embed.set_image(url="attachment://mjrm_member_card.png")
-            await interaction.response.edit_message(content=None, embed=embed, view=v, attachments=[game_card])
+            await interaction.edit_original_response(content=None, embed=embed, view=v, attachments=[game_card])
 
         elif choice in ("quiz", "treasure", "traitor"):
             names = {"quiz": "تحدي العباقرة", "treasure": "صيد الكنز", "traitor": "مملكة الخونة"}
@@ -1608,7 +1610,7 @@ class GamesSelectMenu(discord.ui.Select):
             register_game(cid, user.id, names[choice], v)
             game_embed = v.card()
             game_embed.set_image(url="attachment://mjrm_member_card.png")
-            await interaction.response.edit_message(embed=game_embed, view=v, attachments=[game_card])
+            await interaction.edit_original_response(embed=game_embed, view=v, attachments=[game_card])
 
 
 class GamesHubView(discord.ui.View):
