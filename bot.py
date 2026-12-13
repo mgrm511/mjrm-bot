@@ -200,6 +200,19 @@ async def create_welcome_card(member: discord.Member, session: aiohttp.ClientSes
         draw.line([(x, 0), (x, height)], fill=(255, 255, 255, 7), width=1)
     for y in range(0, height, 40):
         draw.line([(0, y), (width, y)], fill=(255, 255, 255, 7), width=1)
+        overlay = Image.new("RGBA", (width, height), (0, 0, 0, 75))
+        img = Image.alpha_composite(img, overlay)
+        draw = ImageDraw.Draw(img)
+        try:
+          bg_font = ImageFont.truetype("font.ttf", size=44)
+        except Exception:
+          bg_font = ImageFont.load_default()
+        draw.text(
+            (253, 133), "Mjrm Server", font=bg_font, fill=(0, 0, 0, 160)
+        )
+        draw.text(
+            (250, 130), "Mjrm Server", font=bg_font, fill=(255, 255, 255, 130)
+        )
 
     draw.rounded_rectangle([4, 4, width - 5, height - 5], radius=20, outline=accent, width=4)
     draw.rounded_rectangle([16, 24, 28, height - 24], radius=6, fill=accent)
