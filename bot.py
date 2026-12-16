@@ -839,6 +839,8 @@ class MafiaGameView(BaseGameView):
         self.roles: dict[int, str] = {}
         self.phase = "night"
         self.round_num = 1
+        # بدء مؤقت الليل الأول (25 ثانية)
+        asyncio.create_task(self.start_phase_timer("night"))
         self.night_actions: dict[str, int] = {}
         self.day_votes: dict[int, str] = {}
         self.night_resolved = False
@@ -862,6 +864,19 @@ class MafiaGameView(BaseGameView):
         while idx < len(pids):
             self.roles[pids[idx]] = "مواطن"
             idx += 1
+
+
+    async def start_phase_timer(self, phase: str):
+        """مؤقت تلقائي 25 ثانية لكل مرحلة"""
+        await asyncio.sleep(25)
+        if self.force_closed or self.game_over:
+            return
+        if phase == "night" and not self.night_resolved and self.phase == "night":
+            self.night_resolved = True
+            await self.resolve_night()
+        elif phase == "day" and not self.day_resolved and self.phase == "day":
+            self.day_resolved = True
+            await self.resolve_day_votes()
 
     async def check_night_complete(self):
         if self.night_resolved or self.game_over or self.force_closed:
@@ -905,6 +920,8 @@ class MafiaGameView(BaseGameView):
         day_view = MafiaDayVoteView(self, self.channel_id)
         register_game(self.channel_id, self.host.id, "المافيا", day_view)
         await self.channel.send(embed=embed, view=day_view)
+        # بدء مؤقت النهار التلقائي (25 ثانية)
+        asyncio.create_task(self.start_phase_timer("day"))
 
     async def resolve_day_votes(self):
         if not self.channel or self.game_over or self.force_closed:
@@ -937,6 +954,8 @@ class MafiaGameView(BaseGameView):
         self.phase = "night"
         self.night_actions = {}
         self.night_resolved = False
+        # بدء مؤقت الليل التلقائي (25 ثانية)
+        asyncio.create_task(self.start_phase_timer("night"))
         register_game(self.channel_id, self.host.id, "المافيا", self)
         embed = mjrm_embed(
             title=f"🌙 حلّ الليل — الجولة {self.round_num}",
