@@ -2437,6 +2437,7 @@ class GamesSelectMenu(discord.ui.Select):
             discord.SelectOption(label="أكمل النمط", value="pattern", description="أكمل التسلسل", emoji="🔢"),
             discord.SelectOption(label="أسئلة سعودية", value="saudi", description="من يعرف أكثر عن السعودية", emoji="🇸🇦"),
             discord.SelectOption(label="تحدي المترادفات", value="synonym", description="ما مرادف الكلمة؟", emoji="📝"),
+            discord.SelectOption(label="ووردل عربي", value="wordle", description="خمن الكلمة", emoji="🟩"),
         ]
         super().__init__(placeholder="🎯 اختر اللعبة التي تريد بدءها...", min_values=1, max_values=1, options=options)
 
@@ -2730,6 +2731,12 @@ class GamesSelectMenu(discord.ui.Select):
             embed.set_image(url="attachment://mjrm_member_card.png")
             await interaction.edit_original_response(embed=embed, view=v, attachments=[game_card])
 
+
+        elif choice == "wordle":
+            v = WordleView(user.id, cid)
+            register_game(cid, user.id, "ووردل عربي", v)
+            embed = v.build_embed()
+            await interaction.edit_original_response(embed=embed, view=v)
 class GamesHubView(discord.ui.View):
     def __init__(self, launcher: discord.Member, channel_id: int, http_session: aiohttp.ClientSession | None = None):
         super().__init__(timeout=180)
