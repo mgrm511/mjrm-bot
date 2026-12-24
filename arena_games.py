@@ -458,39 +458,116 @@ async def run_trivia_marathon(
         await channel.send(embed=MjrmTheme.embed(title, "\n".join(lines), MjrmTheme.SUCCESS))
 
 
-async def run_where_is_game(channel: discord.abc.Messageable, bot: discord.Client, db: Database):
+async def run_where_is_game(
+    channel: discord.abc.Messageable,
+    bot: discord.Client,
+    db: Database,
+):
     ch_id = getattr(channel, "id", 0)
     with ChannelGuard(ch_id) as ok:
         if not ok:
-            await channel.send(embed=MjrmTheme.embed("⚠️ الروم مشغول", "توجد فعالية جماعية نشطة الآن.", MjrmTheme.DANGER))
+            await channel.send(
+                embed=MjrmTheme.embed(
+                    "⚠️ الروم مشغول",
+                    "توجد فعالية جماعية نشطة الآن. استخدم `/ايقاف` لإنهائها.",
+                    MjrmTheme.DANGER,
+                )
+            )
             return
 
-        item = _pick_non_repeating(WHERE_IS_BANK, USED_WHERE_IDS, 1)[0]
-        emb = MjrmTheme.embed("🗺️ خمّن أين؟", f"{item['clues'][0]}\n\nاكتب اسم المكان أو الدولة في الشات (25 ثانية • **+45**).", MjrmTheme.PRIMARY)
-        if item.get("image_url"):
-            emb.set_image(url=item["image_url"])
-        await channel.send(embed=emb)
+        scores: dict[int, int] = {}
+        was_stopped = False
+        round_num = 0
 
-        accepted = {a.strip().lower() for a in item["answers"]}
+        await channel.send(
+            embed=MjrmTheme.embed(
+                "🗺️ تحدي «خمّن أين؟» المفتوح",
+                "الأسئلة مستمرة بدون حد • أول إجابة صحيحة **+45** • اكتب `/ايقاف` لإنهاء التحدي وإعلان النتائج.",
+                MjrmTheme.PRIMARY,
+            )
+        )
 
-        def check(m: discord.Message) -> bool:
-            if m.author.bot or m.channel != channel:
-                return False
-            g = m.content.strip().lower()
-            return g in accepted or any(a in g for a in accepted if len(a) >= 4)
+        while True:
+            if ch_id in STOP_REQUESTS:
+                was_stopped = True
+                break
 
-        hint_task = asyncio.create_task(_delayed_clue(channel, item["clues"][1], 12))
-        try:
-            win_msg = await bot.wait_for("message", timeout=25.0, check=check)
-        except asyncio.TimeoutError:
-            await channel.send(embed=MjrmTheme.embed("⌛ انتهى الوقت", f"المكان: **{item['display']}**.", MjrmTheme.DARK))
+            round_num += 1
+            item = _pick_non_repeating(WHERE_IS_BANK, USED_WHERE_IDS, 1)[0]
+            emb = MjrmTheme.embed(
+                f"🗺️ الجولة {round_num} — خمّن أين؟",
+                f"{item['clues'][0]}\n\nاكتب اسم المكان أو الدولة في الشات (25 ثانية • **+45**).",
+                MjrmTheme.PRIMARY,
+            )
+            if item.get("image_url"):
+                emb.set_image(url=item["image_url"])
+            await channel.send(embed=emb)
+
+            accepted = {a.strip().lower() for a in item["answers"]}
+
+            def check(m: discord.Message) -> bool:
+                if m.author.bot or m.channel != channel:
+                    return False
+                g = m.content.strip().lower()
+                return g in accepted or any(a in g for a in accepted if len(a) >= 4)
+
+            hint_task = asyncio.create_task(_delayed_clue(channel, item["clues"][1], 12))
+            wait_task = asyncio.create_task(bot.wait_for("message", timeout=25.0, check=check))
+            win_msg = None
+
+            try:
+                while not wait_task.done():
+                    if ch_id in STOP_REQUESTS:
+                        was_stopped = True
+                        wait_task.cancel()
+                        break
+                    await asyncio.sleep(1)
+
+                if not was_stopped:
+                    win_msg = await wait_task
+            except asyncio.TimeoutError:
+                await channel.send(
+                    embed=MjrmTheme.embed("⌛ انتهى الوقت", f"المكان: **{item['display']}**.", MjrmTheme.DARK)
+                )
+            except asyncio.CancelledError:
+                pass
+            finally:
+                if not hint_task.done():
+                    hint_task.cancel()
+                if not wait_task.done():
+                    wait_task.cancel()
+
+            if win_msg is not None:
+                scores[win_msg.author.id] = scores.get(win_msg.author.id, 0) + 45
+                await channel.send(
+                    embed=MjrmTheme.embed(
+                        "🧭 إجابة صحيحة!",
+                        f"الفائز: {win_msg.author.mention} — **{item['display']}**\n🪙 **+45**",
+                        MjrmTheme.SUCCESS,
+                    )
+                )
+
+            if was_stopped or ch_id in STOP_REQUESTS:
+                was_stopped = True
+                break
+
+            await asyncio.sleep(2)
+
+        if not scores:
+            title = "🛑 تم إيقاف التحدي" if was_stopped else "🏁 انتهى التحدي"
+            await channel.send(embed=MjrmTheme.embed(title, "لم يسجل أحد نقاطاً.", MjrmTheme.DARK))
             return
-        finally:
-            if not hint_task.done():
-                hint_task.cancel()
 
-        pts = db.add_points(win_msg.author.id, 45, is_win=True)
-        await channel.send(embed=MjrmTheme.embed("🧭 إجابة صحيحة!", f"الفائز: {win_msg.author.mention} — **{item['display']}**\n🪙 **+45** (الرصيد: **{pts}**)", MjrmTheme.SUCCESS))
+        ranked = sorted(scores.items(), key=lambda x: x[1], reverse=True)
+        medals = ["🥇", "🥈", "🥉"]
+        lines = []
+        for idx, (uid, pts) in enumerate(ranked[:10]):
+            db.add_points(uid, pts, is_win=(idx == 0))
+            badge = medals[idx] if idx < 3 else f"`#{idx+1}`"
+            lines.append(f"{badge} <@{uid}> — **{pts}** نقطة")
+
+        title = "🛑 نتائج «خمّن أين؟»" if was_stopped else "🏆 لوحة تتويج «خمّن أين؟»"
+        await channel.send(embed=MjrmTheme.embed(title, "\n".join(lines), MjrmTheme.SUCCESS))
 
 
 async def _delayed_clue(channel: discord.abc.Messageable, clue: str, delay: float):
@@ -501,32 +578,110 @@ async def _delayed_clue(channel: discord.abc.Messageable, clue: str, delay: floa
         pass
 
 
-async def run_photo_quiz(channel: discord.abc.Messageable, bot: discord.Client, db: Database):
+async def run_photo_quiz(
+    channel: discord.abc.Messageable,
+    bot: discord.Client,
+    db: Database,
+):
     ch_id = getattr(channel, "id", 0)
     with ChannelGuard(ch_id) as ok:
         if not ok:
-            await channel.send(embed=MjrmTheme.embed("⚠️ الروم مشغول", "توجد فعالية جماعية نشطة الآن.", MjrmTheme.DANGER))
+            await channel.send(
+                embed=MjrmTheme.embed(
+                    "⚠️ الروم مشغول",
+                    "توجد فعالية جماعية نشطة الآن. استخدم `/ايقاف` لإنهائها.",
+                    MjrmTheme.DANGER,
+                )
+            )
             return
 
-        item = _pick_non_repeating(PHOTO_QUIZ_BANK, USED_PHOTO_IDS, 1)[0]
-        emb = MjrmTheme.embed(item["title"], f"{item['hint']}\n\nأول إجابة صحيحة **+40** (20 ثانية).", MjrmTheme.PRIMARY)
-        if item.get("image_url"):
-            emb.set_image(url=item["image_url"])
-        await channel.send(embed=emb)
+        scores: dict[int, int] = {}
+        was_stopped = False
+        round_num = 0
 
-        accepted = {a.strip().lower() for a in item["answers"]}
+        await channel.send(
+            embed=MjrmTheme.embed(
+                "📸 تحدي الصور المفتوح",
+                "الأسئلة مستمرة بدون حد • أول إجابة صحيحة **+40** • اكتب `/ايقاف` لإنهاء التحدي وإعلان النتائج.",
+                MjrmTheme.PRIMARY,
+            )
+        )
 
-        def check(m: discord.Message) -> bool:
-            if m.author.bot or m.channel != channel:
-                return False
-            g = m.content.strip().lower()
-            return g in accepted or any(a in g for a in accepted if len(a) >= 4)
+        while True:
+            if ch_id in STOP_REQUESTS:
+                was_stopped = True
+                break
 
-        try:
-            win_msg = await bot.wait_for("message", timeout=20.0, check=check)
-        except asyncio.TimeoutError:
-            await channel.send(embed=MjrmTheme.embed("⏰ انتهى الوقت", f"الإجابة: **{item['display']}**.", MjrmTheme.DARK))
+            round_num += 1
+            item = _pick_non_repeating(PHOTO_QUIZ_BANK, USED_PHOTO_IDS, 1)[0]
+            emb = MjrmTheme.embed(
+                f"🖼️ الجولة {round_num} — {item['title']}",
+                f"{item['hint']}\n\nأول إجابة صحيحة **+40** (20 ثانية).",
+                MjrmTheme.PRIMARY,
+            )
+            if item.get("image_url"):
+                emb.set_image(url=item["image_url"])
+            await channel.send(embed=emb)
+
+            accepted = {a.strip().lower() for a in item["answers"]}
+
+            def check(m: discord.Message) -> bool:
+                if m.author.bot or m.channel != channel:
+                    return False
+                g = m.content.strip().lower()
+                return g in accepted or any(a in g for a in accepted if len(a) >= 4)
+
+            wait_task = asyncio.create_task(bot.wait_for("message", timeout=20.0, check=check))
+            win_msg = None
+
+            try:
+                while not wait_task.done():
+                    if ch_id in STOP_REQUESTS:
+                        was_stopped = True
+                        wait_task.cancel()
+                        break
+                    await asyncio.sleep(1)
+
+                if not was_stopped:
+                    win_msg = await wait_task
+            except asyncio.TimeoutError:
+                await channel.send(
+                    embed=MjrmTheme.embed("⏰ انتهى الوقت", f"الإجابة: **{item['display']}**.", MjrmTheme.DARK)
+                )
+            except asyncio.CancelledError:
+                pass
+            finally:
+                if not wait_task.done():
+                    wait_task.cancel()
+
+            if win_msg is not None:
+                scores[win_msg.author.id] = scores.get(win_msg.author.id, 0) + 40
+                await channel.send(
+                    embed=MjrmTheme.embed(
+                        "📸 أسرع عين!",
+                        f"الفائز: {win_msg.author.mention} — **{item['display']}**\n🪙 **+40**",
+                        MjrmTheme.SUCCESS,
+                    )
+                )
+
+            if was_stopped or ch_id in STOP_REQUESTS:
+                was_stopped = True
+                break
+
+            await asyncio.sleep(2)
+
+        if not scores:
+            title = "🛑 تم إيقاف التحدي" if was_stopped else "🏁 انتهى التحدي"
+            await channel.send(embed=MjrmTheme.embed(title, "لم يسجل أحد نقاطاً.", MjrmTheme.DARK))
             return
 
-        pts = db.add_points(win_msg.author.id, 40, is_win=True)
-        await channel.send(embed=MjrmTheme.embed("📸 أسرع عين!", f"الفائز: {win_msg.author.mention} — **{item['display']}**\n🪙 **+40** (الرصيد: **{pts}**)", MjrmTheme.SUCCESS))
+        ranked = sorted(scores.items(), key=lambda x: x[1], reverse=True)
+        medals = ["🥇", "🥈", "🥉"]
+        lines = []
+        for idx, (uid, pts) in enumerate(ranked[:10]):
+            db.add_points(uid, pts, is_win=(idx == 0))
+            badge = medals[idx] if idx < 3 else f"`#{idx+1}`"
+            lines.append(f"{badge} <@{uid}> — **{pts}** نقطة")
+
+        title = "🛑 نتائج تحدي الصور" if was_stopped else "🏆 لوحة تتويج تحدي الصور"
+        await channel.send(embed=MjrmTheme.embed(title, "\n".join(lines), MjrmTheme.SUCCESS))
