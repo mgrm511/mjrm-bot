@@ -121,30 +121,30 @@ MARATHON_BANK = [
     {"category": "🧠 ألغاز", "q": "ما ناتج (9 × 9) − 11؟", "options": ["60", "70", "80", "90"], "answer": 1},
 ]
 
-# بنك الأماكن والمناطق (22 مكاناً مصوّراً مؤكداً — تلميحات ذكية بدون حرق الإجابة)
+# بنك الأماكن والمناطق (22 مكاناً مصوّراً مؤكداً — تلميح واحد فقط)
 WHERE_IS_BANK = [
-    {"clues": ["تلميح 1: معلم صخري وردي منحوت في الجبال.", "تلميح 2: من عجائب الدنيا السبع في المشرق العربي."], "answers": ["الاردن", "الأردن", "jordan", "البتراء"], "display": "البتراء — الأردن", "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/e/e5/Al_Khazneh_Petra_edit_2.jpg/960px-Al_Khazneh_Petra_edit_2.jpg"},
-    {"clues": ["تلميح 1: قنوات مائية وقوارب جندول تاريخية.", "تلميح 2: مدينة عائمة على بحر الأدرياتيك في جنوب أوروبا."], "answers": ["البندقية", "فينيسيا", "venice", "إيطاليا", "ايطاليا"], "display": "البندقية — إيطاليا", "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/d/df/Santa_Maria_della_Salute_%282%29.jpg/960px-Santa_Maria_della_Salute_%282%29.jpg"},
-    {"clues": ["تلميح 1: برج حديدي شهير في عاصمة النور.", "تلميح 2: بُني لمعرض عالمي أواخر القرن التاسع عشر في غرب أوروبا."], "answers": ["برج ايفل", "برج إيفل", "ايفل", "eiffel", "فرنسا", "باريس"], "display": "برج إيفل — فرنسا", "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/8/85/Tour_Eiffel_Wikimedia_Commons_%28cropped%29.jpg/800px-Tour_Eiffel_Wikimedia_Commons_%28cropped%29.jpg"},
-    {"clues": ["تلميح 1: بوابات توري حمراء متتالية.", "تلميح 2: كانت عاصمة إمبراطورية قديمة في شرق آسيا."], "answers": ["كيوتو", "kyoto", "اليابان", "japan"], "display": "كيوتو — اليابان", "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/e/e0/Fushimi_Inari_Taisha_Torii_gates.jpg/960px-Fushimi_Inari_Taisha_Torii_gates.jpg"},
-    {"clues": ["تلميح 1: مدرج روماني قديم للمصارعات.", "تلميح 2: يقع في قلب شبه الجزيرة الإيطالية."], "answers": ["الكولوسيوم", "colosseum", "روما", "إيطاليا", "ايطاليا"], "display": "الكولوسيوم — إيطاليا", "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/d/de/Colosseo_2020.jpg/960px-Colosseo_2020.jpg"},
-    {"clues": ["تلميح 1: مدينة أثرية فوق جبال الأنديز.", "تلميح 2: من إرث حضارة الإنكا في أمريكا الجنوبية."], "answers": ["ماتشو بيتشو", "machu picchu", "البيرو", "بيرو", "peru"], "display": "ماتشو بيتشو — بيرو", "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/e/eb/Machu_Picchu%2C_Peru.jpg/960px-Machu_Picchu%2C_Peru.jpg"},
-    {"clues": ["تلميح 1: جسر معلق برتقالي على مضيق بحري.", "تلميح 2: يربط الساحل الغربي لأمريكا الشمالية بالضباب الشهير."], "answers": ["جولدن جيت", "golden gate", "سان فرانسيسكو", "امريكا", "أمريكا", "usa"], "display": "جسر البوابة الذهبية — الولايات المتحدة", "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/0/0c/GoldenGateBridge-001.jpg/960px-GoldenGateBridge-001.jpg"},
-    {"clues": ["تلميح 1: أعلى قمة جبلية على وجه الأرض.", "تلميح 2: جزء من سلسلة الهيمالايا في آسيا."], "answers": ["ايفرست", "إيفرست", "everest", "نيبال", "الصين"], "display": "قمة إيفرست — نيبال/الصين", "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/d/d1/Mount_Everest_as_seen_from_Drukair2_PLW_edit.jpg/960px-Mount_Everest_as_seen_from_Drukair2_PLW_edit.jpg"},
-    {"clues": ["تلميح 1: مجمع تاريخي إسلامي بقصر الحمراء.", "تلميح 2: من أبرز آثار الأندلس في جنوب غرب أوروبا."], "answers": ["غرناطة", "granada", "اسبانيا", "إسبانيا", "spain"], "display": "قصر الحمراء — إسبانيا", "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/d/de/Dawn_Charles_V_Palace_Alhambra_Granada_Andalusia_Spain.jpg/960px-Dawn_Charles_V_Palace_Alhambra_Granada_Andalusia_Spain.jpg"},
-    {"clues": ["تلميح 1: شلالات مائية ضخمة على الحدود.", "تلميح 2: تفصل بين البحيرات العظمى في أمريكا الشمالية."], "answers": ["نياجارا", "نياغارا", "niagara", "كندا", "canada"], "display": "شلالات نياغارا — كندا/أمريكا", "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/3Falls_Niagara.jpg/960px-3Falls_Niagara.jpg"},
-    {"clues": ["تلميح 1: برج رخامي مائل شهير.", "تلميح 2: يقع في إقليم توسكانا الأوروبي."], "answers": ["بيزا", "برج بيزا", "pisa", "إيطاليا", "ايطاليا"], "display": "برج بيزا المائل — إيطاليا", "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/6/66/The_Leaning_Tower_of_Pisa_SB.jpeg/800px-The_Leaning_Tower_of_Pisa_SB.jpeg"},
-    {"clues": ["تلميح 1: ضريح رخامي أبيض يتغير لونه مع الضوء.", "تلميح 2: يقع على ضفاف نهر يامونا في جنوب آسيا."], "answers": ["تاج محل", "taj mahal", "الهند", "india"], "display": "تاج محل — الهند", "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/d/da/Taj-Mahal.jpg/960px-Taj-Mahal.jpg"},
-    {"clues": ["تلميح 1: تمثال ضخم يرفع شعلة في ميناء.", "تلميح 2: هدية تاريخية على الساحل الشرقي لأمريكا الشمالية."], "answers": ["تمثال الحرية", "statue of liberty", "نيويورك", "امريكا", "أمريكا", "usa"], "display": "تمثال الحرية — الولايات المتحدة", "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/a/a1/Statue_of_Liberty_7.jpg/800px-Statue_of_Liberty_7.jpg"},
-    {"clues": ["تلميح 1: أطول ناطحة سحاب في العالم.", "تلميح 2: تتجاوز 800 متر في قلب الخليج العربي."], "answers": ["برج خليفة", "burj khalifa", "دبي", "الامارات", "الإمارات", "uae"], "display": "برج خليفة — الإمارات", "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/9/93/Burj_Khalifa.jpg/600px-Burj_Khalifa.jpg"},
-    {"clues": ["تلميح 1: مبنى بأشرعة بيضاء على الميناء.", "تلميح 2: معلم فني شهير في أوقيانوسيا."], "answers": ["سيدني", "اوبرا سيدني", "أوبرا سيدني", "sydney", "استراليا", "أستراليا", "australia"], "display": "أوبرا سيدني — أستراليا", "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/4/40/Sydney_Opera_House_Sails.jpg/960px-Sydney_Opera_House_Sails.jpg"},
-    {"clues": ["تلميح 1: برج ساعة شهير بقصر البرلمان.", "تلميح 2: يطل على نهر التايمز في غرب أوروبا."], "answers": ["بيغ بن", "بغ بن", "big ben", "لندن", "بريطانيا", "uk"], "display": "بيغ بن — المملكة المتحدة", "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/9/93/Clock_Tower_-_Palace_of_Westminster%2C_London_-_May_2007.jpg/640px-Clock_Tower_-_Palace_of_Westminster%2C_London_-_May_2007.jpg"},
-    {"clues": ["تلميح 1: سور دفاعي تاريخي طويل جداً.", "تلميح 2: يمتد لآلاف الكيلومترات في شرق آسيا."], "answers": ["سور الصين", "سور الصين العظيم", "الصين", "great wall", "china"], "display": "سور الصين العظيم — الصين", "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/2/23/The_Great_Wall_of_China_at_Jinshanling-edit.jpg/960px-The_Great_Wall_of_China_at_Jinshanling-edit.jpg"},
-    {"clues": ["تلميح 1: أهرامات فرعونية قديمة.", "تلميح 2: تقع قرب دلتا النيل في شمال أفريقيا."], "answers": ["مصر", "الاهرامات", "الأهرامات", "الجيزة", "egypt"], "display": "أهرامات الجيزة — مصر", "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/a/af/All_Gizah_Pyramids.jpg/960px-All_Gizah_Pyramids.jpg"},
-    {"clues": ["تلميح 1: منازل بيضاء وقباب زرقاء على البحر.", "تلميح 2: جزيرة بركانية في بحر إيجة."], "answers": ["سانتوريني", "santorini", "اليونان", "greece"], "display": "سانتوريني — اليونان", "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/8/82/Oia%2C_Santorini_HDR_sunset.jpg/960px-Oia%2C_Santorini_HDR_sunset.jpg"},
-    {"clues": ["تلميح 1: صرح تاريخي بقبة ضخمة.", "تلميح 2: يربط بين البسفور والتاريخ البيزنطي والعثماني."], "answers": ["ايا صوفيا", "آيا صوفيا", "تركيا", "اسطنبول", "إسطنبول", "turkey"], "display": "آيا صوفيا — تركيا", "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/2/22/Hagia_Sophia_Mars_2013.jpg/960px-Hagia_Sophia_Mars_2013.jpg"},
-    {"clues": ["تلميح 1: حي تاريخي عريق بالطين والعمارة النجدية.", "تلميح 2: يضم حياً مسجلاً في اليونسكو قرب وادي حنيفة."], "answers": ["الدرعية", "الطريف", "الرياض", "السعودية"], "display": "الدرعية التاريخية — السعودية", "image_url": "https://upload.wikimedia.org/wikipedia/commons/f/fb/Diriyyah2.JPG"},
-    {"clues": ["تلميح 1: مدينة جبلية تُلقب بـ «المدينة الزرقاء».", "تلميح 2: تقع في أقصى شمال غرب أفريقيا بجبال الريف."], "answers": ["شفشاون", "المغرب", "chefchaouen", "morocco"], "display": "شفشاون — المغرب", "image_url": "https://upload.wikimedia.org/wikipedia/commons/3/3b/Spanish_mosque_IMG_6179.jpg"},
+    {"clues": ["تلميح: معلم صخري وردي منحوت في الجبال."], "answers": ["الاردن", "الأردن", "jordan", "البتراء"], "display": "البتراء — الأردن", "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/e/e5/Al_Khazneh_Petra_edit_2.jpg/960px-Al_Khazneh_Petra_edit_2.jpg"},
+    {"clues": ["تلميح: قنوات مائية وقوارب جندول تاريخية."], "answers": ["البندقية", "فينيسيا", "venice", "إيطاليا", "ايطاليا"], "display": "البندقية — إيطاليا", "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/d/df/Santa_Maria_della_Salute_%282%29.jpg/960px-Santa_Maria_della_Salute_%282%29.jpg"},
+    {"clues": ["تلميح: برج حديدي شهير في عاصمة النور."], "answers": ["برج ايفل", "برج إيفل", "ايفل", "eiffel", "فرنسا", "باريس"], "display": "برج إيفل — فرنسا", "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/8/85/Tour_Eiffel_Wikimedia_Commons_%28cropped%29.jpg/800px-Tour_Eiffel_Wikimedia_Commons_%28cropped%29.jpg"},
+    {"clues": ["تلميح: بوابات توري حمراء متتالية."], "answers": ["كيوتو", "kyoto", "اليابان", "japan"], "display": "كيوتو — اليابان", "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/e/e0/Fushimi_Inari_Taisha_Torii_gates.jpg/960px-Fushimi_Inari_Taisha_Torii_gates.jpg"},
+    {"clues": ["تلميح: مدرج روماني قديم للمصارعات."], "answers": ["الكولوسيوم", "colosseum", "روما", "إيطاليا", "ايطاليا"], "display": "الكولوسيوم — إيطاليا", "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/d/de/Colosseo_2020.jpg/960px-Colosseo_2020.jpg"},
+    {"clues": ["تلميح: مدينة أثرية فوق جبال الأنديز."], "answers": ["ماتشو بيتشو", "machu picchu", "البيرو", "بيرو", "peru"], "display": "ماتشو بيتشو — بيرو", "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/e/eb/Machu_Picchu%2C_Peru.jpg/960px-Machu_Picchu%2C_Peru.jpg"},
+    {"clues": ["تلميح: جسر معلق برتقالي على مضيق بحري."], "answers": ["جولدن جيت", "golden gate", "سان فرانسيسكو", "امريكا", "أمريكا", "usa"], "display": "جسر البوابة الذهبية — الولايات المتحدة", "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/0/0c/GoldenGateBridge-001.jpg/960px-GoldenGateBridge-001.jpg"},
+    {"clues": ["تلميح: أعلى قمة جبلية على وجه الأرض."], "answers": ["ايفرست", "إيفرست", "everest", "نيبال", "الصين"], "display": "قمة إيفرست — نيبال/الصين", "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/d/d1/Mount_Everest_as_seen_from_Drukair2_PLW_edit.jpg/960px-Mount_Everest_as_seen_from_Drukair2_PLW_edit.jpg"},
+    {"clues": ["تلميح: مجمع تاريخي إسلامي بقصر الحمراء."], "answers": ["غرناطة", "granada", "اسبانيا", "إسبانيا", "spain"], "display": "قصر الحمراء — إسبانيا", "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/d/de/Dawn_Charles_V_Palace_Alhambra_Granada_Andalusia_Spain.jpg/960px-Dawn_Charles_V_Palace_Alhambra_Granada_Andalusia_Spain.jpg"},
+    {"clues": ["تلميح: شلالات مائية ضخمة على الحدود."], "answers": ["نياجارا", "نياغارا", "niagara", "كندا", "canada"], "display": "شلالات نياغارا — كندا/أمريكا", "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/3Falls_Niagara.jpg/960px-3Falls_Niagara.jpg"},
+    {"clues": ["تلميح: برج رخامي مائل شهير."], "answers": ["بيزا", "برج بيزا", "pisa", "إيطاليا", "ايطاليا"], "display": "برج بيزا المائل — إيطاليا", "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/6/66/The_Leaning_Tower_of_Pisa_SB.jpeg/800px-The_Leaning_Tower_of_Pisa_SB.jpeg"},
+    {"clues": ["تلميح: ضريح رخامي أبيض يتغير لونه مع الضوء."], "answers": ["تاج محل", "taj mahal", "الهند", "india"], "display": "تاج محل — الهند", "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/d/da/Taj-Mahal.jpg/960px-Taj-Mahal.jpg"},
+    {"clues": ["تلميح: تمثال ضخم يرفع شعلة في ميناء."], "answers": ["تمثال الحرية", "statue of liberty", "نيويورك", "امريكا", "أمريكا", "usa"], "display": "تمثال الحرية — الولايات المتحدة", "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/a/a1/Statue_of_Liberty_7.jpg/800px-Statue_of_Liberty_7.jpg"},
+    {"clues": ["تلميح: أطول ناطحة سحاب في العالم."], "answers": ["برج خليفة", "burj khalifa", "دبي", "الامارات", "الإمارات", "uae"], "display": "برج خليفة — الإمارات", "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/9/93/Burj_Khalifa.jpg/600px-Burj_Khalifa.jpg"},
+    {"clues": ["تلميح: مبنى بأشرعة بيضاء على الميناء."], "answers": ["سيدني", "اوبرا سيدني", "أوبرا سيدني", "sydney", "استراليا", "أستراليا", "australia"], "display": "أوبرا سيدني — أستراليا", "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/4/40/Sydney_Opera_House_Sails.jpg/960px-Sydney_Opera_House_Sails.jpg"},
+    {"clues": ["تلميح: برج ساعة شهير بقصر البرلمان."], "answers": ["بيغ بن", "بغ بن", "big ben", "لندن", "بريطانيا", "uk"], "display": "بيغ بن — المملكة المتحدة", "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/9/93/Clock_Tower_-_Palace_of_Westminster%2C_London_-_May_2007.jpg/640px-Clock_Tower_-_Palace_of_Westminster%2C_London_-_May_2007.jpg"},
+    {"clues": ["تلميح: سور دفاعي تاريخي طويل جداً."], "answers": ["سور الصين", "سور الصين العظيم", "الصين", "great wall", "china"], "display": "سور الصين العظيم — الصين", "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/2/23/The_Great_Wall_of_China_at_Jinshanling-edit.jpg/960px-The_Great_Wall_of_China_at_Jinshanling-edit.jpg"},
+    {"clues": ["تلميح: أهرامات فرعونية قديمة."], "answers": ["مصر", "الاهرامات", "الأهرامات", "الجيزة", "egypt"], "display": "أهرامات الجيزة — مصر", "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/a/af/All_Gizah_Pyramids.jpg/960px-All_Gizah_Pyramids.jpg"},
+    {"clues": ["تلميح: منازل بيضاء وقباب زرقاء على البحر."], "answers": ["سانتوريني", "santorini", "اليونان", "greece"], "display": "سانتوريني — اليونان", "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/8/82/Oia%2C_Santorini_HDR_sunset.jpg/960px-Oia%2C_Santorini_HDR_sunset.jpg"},
+    {"clues": ["تلميح: صرح تاريخي بقبة ضخمة."], "answers": ["ايا صوفيا", "آيا صوفيا", "تركيا", "اسطنبول", "إسطنبول", "turkey"], "display": "آيا صوفيا — تركيا", "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/2/22/Hagia_Sophia_Mars_2013.jpg/960px-Hagia_Sophia_Mars_2013.jpg"},
+    {"clues": ["تلميح: حي تاريخي عريق بالطين والعمارة النجدية."], "answers": ["الدرعية", "الطريف", "الرياض", "السعودية"], "display": "الدرعية التاريخية — السعودية", "image_url": "https://upload.wikimedia.org/wikipedia/commons/f/fb/Diriyyah2.JPG"},
+    {"clues": ["تلميح: مدينة جبلية تُلقب بـ «المدينة الزرقاء»."], "answers": ["شفشاون", "المغرب", "chefchaouen", "morocco"], "display": "شفشاون — المغرب", "image_url": "https://upload.wikimedia.org/wikipedia/commons/3/3b/Spanish_mosque_IMG_6179.jpg"},
 ]
 
 WHERE_IS_PHOTO_BANK = [p for p in WHERE_IS_BANK if p.get("image_url")]
@@ -505,7 +505,6 @@ async def run_where_is_game(
                 g = m.content.strip().lower()
                 return g in accepted or any(a in g for a in accepted if len(a) >= 4)
 
-            hint_task = asyncio.create_task(_delayed_clue(channel, item["clues"][1], 12))
             wait_task = asyncio.create_task(bot.wait_for("message", timeout=25.0, check=check))
             win_msg = None
 
@@ -526,8 +525,6 @@ async def run_where_is_game(
             except asyncio.CancelledError:
                 pass
             finally:
-                if not hint_task.done():
-                    hint_task.cancel()
                 if not wait_task.done():
                     wait_task.cancel()
 
@@ -562,14 +559,6 @@ async def run_where_is_game(
 
         title = "🛑 نتائج «خمّن أين؟»" if was_stopped else "🏆 لوحة تتويج «خمّن أين؟»"
         await channel.send(embed=MjrmTheme.embed(title, "\n".join(lines), MjrmTheme.SUCCESS))
-
-
-async def _delayed_clue(channel: discord.abc.Messageable, clue: str, delay: float):
-    try:
-        await asyncio.sleep(delay)
-        await channel.send(embed=MjrmTheme.embed("💡 تلميح ثانٍ", clue, MjrmTheme.GOLD))
-    except asyncio.CancelledError:
-        pass
 
 
 async def run_photo_quiz(
