@@ -1,6 +1,7 @@
 import asyncio
 import random
 import re
+import threading
 import aiohttp
 import discord
 from ai_engine import generate_trivia_ai
@@ -9,6 +10,7 @@ from database import Database
 
 ACTIVE_CHANNELS: set[int] = set()
 STOP_REQUESTS: set[int] = set()
+_STATE_LOCK = threading.RLock()
 
 USED_MARATHON_IDS: set[int] = set()
 USED_WHERE_IDS: set[int] = set()
@@ -298,10 +300,16 @@ PHOTO_QUIZ_BANK: list[dict] = (
 
 
 def stop_channel_game(channel_id: int) -> bool:
-    if channel_id not in ACTIVE_CHANNELS:
-        return False
-    STOP_REQUESTS.add(channel_id)
-    return True
+    with _STATE_LOCK:
+        if channel_id not in ACTIVE_CHANNELS:
+            return False
+        STOP_REQUESTS.add(channel_id)
+        return True
+
+
+def _is_stop_requested(channel_id: int) -> bool:
+    with _STATE_LOCK:
+        return channel_id in STOP_REQUESTS
 
 
 class ChannelGuard:
@@ -310,17 +318,19 @@ class ChannelGuard:
         self.acquired = False
 
     def __enter__(self):
-        if self.channel_id in ACTIVE_CHANNELS:
-            return False
-        ACTIVE_CHANNELS.add(self.channel_id)
-        STOP_REQUESTS.discard(self.channel_id)
-        self.acquired = True
-        return True
+        with _STATE_LOCK:
+            if self.channel_id in ACTIVE_CHANNELS:
+                return False
+            ACTIVE_CHANNELS.add(self.channel_id)
+            STOP_REQUESTS.discard(self.channel_id)
+            self.acquired = True
+            return True
 
     def __exit__(self, exc_type, exc_val, exc_tb):
-        if self.acquired:
-            ACTIVE_CHANNELS.discard(self.channel_id)
-        STOP_REQUESTS.discard(self.channel_id)
+        with _STATE_LOCK:
+            if self.acquired:
+                ACTIVE_CHANNELS.discard(self.channel_id)
+            STOP_REQUESTS.discard(self.channel_id)
 
 
 def _pick_non_repeating(bank: list[dict], used_ids: set[int], count: int) -> list[dict]:
@@ -440,7 +450,7 @@ async def run_trivia_marathon(
         was_stopped = False
         try:
             for i, q in enumerate(pool, start=1):
-                if ch_id in STOP_REQUESTS:
+                if _is_stop_requested(ch_id):
                     was_stopped = True
                     break
 
@@ -450,7 +460,7 @@ async def run_trivia_marathon(
                     view=view,
                 )
                 for _ in range(16):
-                    if ch_id in STOP_REQUESTS:
+                    if _is_stop_requested(ch_id):
                         was_stopped = True
                         break
                     await asyncio.sleep(1)
@@ -465,18 +475,19 @@ async def run_trivia_marathon(
                             f"الإجابة الصحيحة: **{q['options'][q['answer']]}**",
                             MjrmConfig.DARK,
                         ),
-                        view=view,
+                        view=None,
                     )
                 except discord.HTTPException:
                     pass
 
-                if was_stopped or ch_id in STOP_REQUESTS:
+                if was_stopped or _is_stop_requested(ch_id):
                     was_stopped = True
                     break
 
             await _publish_arena_results(channel, db, scores, was_stopped, "الماراثون")
         finally:
-            STOP_REQUESTS.discard(ch_id)
+            with _STATE_LOCK:
+                STOP_REQUESTS.discard(ch_id)
 
 
 async def run_where_is_game(channel: discord.abc.Messageable, bot: discord.Client, db: Database):
@@ -540,7 +551,7 @@ async def _run_text_photo_loop(
 
         try:
             while True:
-                if ch_id in STOP_REQUESTS:
+                if _is_stop_requested(ch_id):
                     was_stopped = True
                     break
 
@@ -574,7 +585,7 @@ async def _run_text_photo_loop(
                 win_msg = None
                 try:
                     while not wait_task.done():
-                        if ch_id in STOP_REQUESTS:
+                        if _is_stop_requested(ch_id):
                             was_stopped = True
                             wait_task.cancel()
                             break
@@ -605,11 +616,12 @@ async def _run_text_photo_loop(
                         )
                     )
 
-                if was_stopped or ch_id in STOP_REQUESTS:
+                if was_stopped or _is_stop_requested(ch_id):
                     was_stopped = True
                     break
                 await asyncio.sleep(3)
 
             await _publish_arena_results(channel, db, scores, was_stopped, title)
         finally:
-            STOP_REQUESTS.discard(ch_id)
+            with _STATE_LOCK:
+                STOP_REQUESTS.discard(ch_id)
