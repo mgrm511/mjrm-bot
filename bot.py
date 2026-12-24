@@ -1,3 +1,4 @@
+import asyncio
 import os
 import random
 import discord
@@ -19,7 +20,12 @@ from arena_games import (
 from config import MjrmTheme
 from database import Database
 from games import BombDefuseView, RPSView, TriviaView
-from multiplayer_games import DuelInviteView, MafiaGameView, run_speed_race
+from multiplayer_games import (
+    ACTIVE_DUEL_USERS,
+    DuelInviteView,
+    MafiaGameView,
+    run_speed_race,
+)
 from welcome_card import create_welcome_card
 
 load_dotenv()
@@ -355,6 +361,8 @@ async def bomb_cmd(interaction: discord.Interaction):
 async def ai_trivia_cmd(interaction: discord.Interaction):
     await interaction.response.defer()
     question = await generate_trivia_ai()
+    if not question:
+        question = random.choice(MARATHON_BANK)
     emb = MjrmTheme.embed(
         "🤖 تحدي الأسئلة الذكي",
         f"**{question['q']}**\n\nاختر الإجابة الصحيحة خلال **30 ثانية**.",
@@ -410,7 +418,9 @@ async def marathon_cmd(interaction: discord.Interaction, rounds: int = 8):
         embed=MjrmTheme.embed("🔥 تم تجهيز الماراثون", "الجولة الأولى ستبدأ الآن!", MjrmTheme.SUCCESS),
         ephemeral=True,
     )
-    await run_trivia_marathon(interaction.channel, bot, db, rounds=rounds, include_ai=True)
+    asyncio.create_task(
+        run_trivia_marathon(interaction.channel, bot, db, rounds=rounds, include_ai=True)
+    )
 
 
 @bot.tree.command(name="ايقاف", description="إيقاف الماراثون أو الفعالية الجماعية النشطة في الروم فوراً")
@@ -445,7 +455,7 @@ async def where_is_cmd(interaction: discord.Interaction):
         embed=MjrmTheme.embed("🗺️ جاري إعداد التحدي", "استعدوا للتلميح الأول! أوقفها بـ `/ايقاف`.", MjrmTheme.SUCCESS),
         ephemeral=True,
     )
-    await run_where_is_game(interaction.channel, bot, db)
+    asyncio.create_task(run_where_is_game(interaction.channel, bot, db))
 
 
 @bot.tree.command(name="صورة", description="تحدي صور ومعالم/ظواهر مستمر حتى /ايقاف (+40)")
@@ -456,7 +466,7 @@ async def photo_quiz_cmd(interaction: discord.Interaction):
         embed=MjrmTheme.embed("🖼️ جاري إطلاق التحدي", "أسرع إجابة في الشات تفوز! أوقفها بـ `/ايقاف`.", MjrmTheme.SUCCESS),
         ephemeral=True,
     )
-    await run_photo_quiz(interaction.channel, bot, db)
+    asyncio.create_task(run_photo_quiz(interaction.channel, bot, db))
 
 
 @bot.tree.command(name="تحدي", description="تحدي لاعب آخر (1v1) في حجر ورقة مقص برهان نقاط")
@@ -495,7 +505,19 @@ async def duel_cmd(
             ephemeral=True,
         )
         return
+    if interaction.user.id in ACTIVE_DUEL_USERS or opponent.id in ACTIVE_DUEL_USERS:
+        await interaction.response.send_message(
+            embed=MjrmTheme.embed(
+                "⚠️ تحدٍ نشط",
+                "أحد اللاعبين مشارك في تحدٍ قائم بالفعل.",
+                MjrmTheme.DANGER,
+            ),
+            ephemeral=True,
+        )
+        return
 
+    ACTIVE_DUEL_USERS.add(interaction.user.id)
+    ACTIVE_DUEL_USERS.add(opponent.id)
     view = DuelInviteView(interaction.user, opponent, wager, db)
     emb = MjrmTheme.embed(
         "⚔️ دعوة تحدٍ جماعي",
@@ -518,7 +540,7 @@ async def speed_race_cmd(interaction: discord.Interaction):
         ),
         ephemeral=True,
     )
-    await run_speed_race(interaction.channel, bot, db)
+    asyncio.create_task(run_speed_race(interaction.channel, bot, db))
 
 
 @bot.tree.command(name="مافيا", description="فتح لوبي لعبة مافيا جماعية كاملة")
