@@ -1,10 +1,37 @@
 import random
 import discord
-from config import MjrmTheme
+from config import MjrmConfig
 from database import Database
 
 
-class RPSView(discord.ui.View):
+class _BaseGameView(discord.ui.View):
+    def __init__(self, author_id: int, db: Database, timeout: float):
+        super().__init__(timeout=timeout)
+        self.author_id = author_id
+        self.db = db
+        self.resolved = False
+        self.message: discord.Message | None = None
+
+    async def _reject_other(self, interaction: discord.Interaction, msg: str):
+        await interaction.response.send_message(
+            embed=MjrmConfig.embed("⛔ تنبيه", msg, MjrmConfig.DANGER),
+            ephemeral=True,
+        )
+
+    async def on_error(
+        self, interaction: discord.Interaction, error: Exception, item: discord.ui.Item
+    ):
+        try:
+            emb = MjrmConfig.embed("⚠️ خطأ", "تعذّر تسجيل التفاعل، حاول مجدداً.", MjrmConfig.DANGER)
+            if interaction.response.is_done():
+                await interaction.followup.send(embed=emb, ephemeral=True)
+            else:
+                await interaction.response.send_message(embed=emb, ephemeral=True)
+        except discord.HTTPException:
+            pass
+
+
+class RPSView(_BaseGameView):
     CHOICES = [
         ("rock", "🪨 حجرة"),
         ("paper", "📄 ورقة"),
@@ -13,11 +40,7 @@ class RPSView(discord.ui.View):
     WINS = {"rock": "scissors", "paper": "rock", "scissors": "paper"}
 
     def __init__(self, author_id: int, db: Database):
-        super().__init__(timeout=30)
-        self.author_id = author_id
-        self.db = db
-        self.resolved = False
-        self.message: discord.Message | None = None
+        super().__init__(author_id=author_id, db=db, timeout=30)
         for key, label in self.CHOICES:
             btn = discord.ui.Button(label=label, style=discord.ButtonStyle.secondary)
             btn.callback = self._make_cb(key)
@@ -31,29 +54,16 @@ class RPSView(discord.ui.View):
             item.disabled = True
         try:
             await self.message.edit(
-                embed=MjrmTheme.embed("⌛ انتهى الوقت", "لم يتم اختيار حركة.", MjrmTheme.DARK),
+                embed=MjrmConfig.embed("⌛ انتهى الوقت", "لم يتم اختيار حركة.", MjrmConfig.DARK),
                 view=self,
             )
-        except discord.HTTPException:
-            pass
-
-    async def on_error(self, interaction: discord.Interaction, error: Exception, item: discord.ui.Item):
-        try:
-            emb = MjrmTheme.embed("⚠️ خطأ", "تعذّر إتمام الجولة.", MjrmTheme.DANGER)
-            if interaction.response.is_done():
-                await interaction.followup.send(embed=emb, ephemeral=True)
-            else:
-                await interaction.response.send_message(embed=emb, ephemeral=True)
         except discord.HTTPException:
             pass
 
     def _make_cb(self, choice: str):
         async def cb(interaction: discord.Interaction):
             if interaction.user.id != self.author_id:
-                await interaction.response.send_message(
-                    embed=MjrmTheme.embed("⛔ تنبيه", "هذه الجولة ليست لك.", MjrmTheme.DANGER),
-                    ephemeral=True,
-                )
+                await self._reject_other(interaction, "هذه الجولة ليست لك.")
                 return
             if self.resolved:
                 await interaction.response.send_message("انتهت هذه الجولة بالفعل.", ephemeral=True)
@@ -65,23 +75,29 @@ class RPSView(discord.ui.View):
                 item.disabled = True
 
             if choice == bot_choice:
-                emb = MjrmTheme.embed(
+                emb = MjrmConfig.embed(
                     "🤝 تعادل",
-                    f"أنت: **{labels[choice]}** | {MjrmTheme.NAME}: **{labels[bot_choice]}**",
-                    MjrmTheme.DARK,
+                    f"أنت: **{labels[choice]}** | {MjrmConfig.NAME}: **{labels[bot_choice]}**",
+                    MjrmConfig.DARK,
                 )
             elif self.WINS[choice] == bot_choice:
-                pts = self.db.add_points(interaction.user.id, 20, is_win=True)
-                emb = MjrmTheme.embed(
+                info = self.db.get_player(interaction.user.id)
+                streak_bonus = min((info["win_streak"] + 1) * 3, 15)
+                reward = 20 + streak_bonus
+                pts = self.db.add_points(interaction.user.id, reward, is_win=True)
+                emb = MjrmConfig.embed(
                     "🏆 فوز!",
-                    f"أنت: **{labels[choice]}** | {MjrmTheme.NAME}: **{labels[bot_choice]}**\n🪙 **+20** (الرصيد: **{pts}**)",
-                    MjrmTheme.SUCCESS,
+                    (
+                        f"أنت: **{labels[choice]}** | {MjrmConfig.NAME}: **{labels[bot_choice]}**\n"
+                        f"🪙 **+{reward}** (الرصيد: **{pts}**)"
+                    ),
+                    MjrmConfig.SUCCESS,
                 )
             else:
-                emb = MjrmTheme.embed(
+                emb = MjrmConfig.embed(
                     "💥 خسارة",
-                    f"أنت: **{labels[choice]}** | {MjrmTheme.NAME}: **{labels[bot_choice]}**",
-                    MjrmTheme.DANGER,
+                    f"أنت: **{labels[choice]}** | {MjrmConfig.NAME}: **{labels[bot_choice]}**",
+                    MjrmConfig.DANGER,
                 )
             self.message = interaction.message
             await interaction.response.edit_message(embed=emb, view=self)
@@ -90,15 +106,11 @@ class RPSView(discord.ui.View):
         return cb
 
 
-class TriviaView(discord.ui.View):
+class TriviaView(_BaseGameView):
     def __init__(self, author_id: int, question: dict, db: Database, reward: int = 35):
-        super().__init__(timeout=30)
-        self.author_id = author_id
+        super().__init__(author_id=author_id, db=db, timeout=30)
         self.question = question
-        self.db = db
         self.reward = reward
-        self.resolved = False
-        self.message: discord.Message | None = None
         for idx, opt in enumerate(question["options"]):
             btn = discord.ui.Button(label=str(opt)[:80], style=discord.ButtonStyle.primary)
             btn.callback = self._make_cb(idx)
@@ -113,29 +125,16 @@ class TriviaView(discord.ui.View):
         correct_text = self.question["options"][self.question["answer"]]
         try:
             await self.message.edit(
-                embed=MjrmTheme.embed("⌛ انتهى الوقت", f"الإجابة الصحيحة: **{correct_text}**", MjrmTheme.DARK),
+                embed=MjrmConfig.embed("⌛ انتهى الوقت", f"الإجابة الصحيحة: **{correct_text}**", MjrmConfig.DARK),
                 view=self,
             )
-        except discord.HTTPException:
-            pass
-
-    async def on_error(self, interaction: discord.Interaction, error: Exception, item: discord.ui.Item):
-        try:
-            emb = MjrmTheme.embed("⚠️ خطأ", "تعذّر تسجيل الإجابة.", MjrmTheme.DANGER)
-            if interaction.response.is_done():
-                await interaction.followup.send(embed=emb, ephemeral=True)
-            else:
-                await interaction.response.send_message(embed=emb, ephemeral=True)
         except discord.HTTPException:
             pass
 
     def _make_cb(self, idx: int):
         async def cb(interaction: discord.Interaction):
             if interaction.user.id != self.author_id:
-                await interaction.response.send_message(
-                    embed=MjrmTheme.embed("⛔ تنبيه", "هذا السؤال ليس لك.", MjrmTheme.DANGER),
-                    ephemeral=True,
-                )
+                await self._reject_other(interaction, "هذا السؤال ليس لك.")
                 return
             if self.resolved:
                 await interaction.response.send_message("تم حسم هذا السؤال بالفعل.", ephemeral=True)
@@ -148,16 +147,16 @@ class TriviaView(discord.ui.View):
             correct_text = self.question["options"][correct]
             if idx == correct:
                 pts = self.db.add_points(interaction.user.id, self.reward, is_win=True)
-                emb = MjrmTheme.embed(
+                emb = MjrmConfig.embed(
                     "🧠 إجابة صحيحة!",
                     f"الإجابة: **{correct_text}**\n🪙 **+{self.reward}** (الرصيد: **{pts}**)",
-                    MjrmTheme.SUCCESS,
+                    MjrmConfig.SUCCESS,
                 )
             else:
-                emb = MjrmTheme.embed(
+                emb = MjrmConfig.embed(
                     "❌ إجابة خاطئة",
                     f"الصحيح كان: **{correct_text}**",
-                    MjrmTheme.DANGER,
+                    MjrmConfig.DANGER,
                 )
             self.message = interaction.message
             await interaction.response.edit_message(embed=emb, view=self)
@@ -166,9 +165,7 @@ class TriviaView(discord.ui.View):
         return cb
 
 
-class BombDefuseView(discord.ui.View):
-    """لعبة تفكيك القنبلة: سلك واحد صحيح من 4 أسلاك."""
-
+class BombDefuseView(_BaseGameView):
     WIRES = [
         ("red", "🔴 أحمر", discord.ButtonStyle.danger),
         ("blue", "🔵 أزرق", discord.ButtonStyle.primary),
@@ -177,11 +174,7 @@ class BombDefuseView(discord.ui.View):
     ]
 
     def __init__(self, author_id: int, db: Database):
-        super().__init__(timeout=25)
-        self.author_id = author_id
-        self.db = db
-        self.resolved = False
-        self.message: discord.Message | None = None
+        super().__init__(author_id=author_id, db=db, timeout=25)
         self.safe_wire = random.choice([w[0] for w in self.WIRES])
         self._labels = {w[0]: w[1] for w in self.WIRES}
         for wire, label, style in self.WIRES:
@@ -197,29 +190,20 @@ class BombDefuseView(discord.ui.View):
             item.disabled = True
         try:
             await self.message.edit(
-                embed=MjrmTheme.embed("💥 انتهى الوقت!", f"السلك الصحيح كان **{self._labels[self.safe_wire]}**.", MjrmTheme.DANGER),
+                embed=MjrmConfig.embed(
+                    "💥 انتهى الوقت!",
+                    f"السلك الصحيح كان **{self._labels[self.safe_wire]}**.",
+                    MjrmConfig.DANGER,
+                ),
                 view=self,
             )
-        except discord.HTTPException:
-            pass
-
-    async def on_error(self, interaction: discord.Interaction, error: Exception, item: discord.ui.Item):
-        try:
-            emb = MjrmTheme.embed("⚠️ خطأ", "تعذّر تنفيذ الخطوة.", MjrmTheme.DANGER)
-            if interaction.response.is_done():
-                await interaction.followup.send(embed=emb, ephemeral=True)
-            else:
-                await interaction.response.send_message(embed=emb, ephemeral=True)
         except discord.HTTPException:
             pass
 
     def _make_cb(self, wire: str):
         async def cb(interaction: discord.Interaction):
             if interaction.user.id != self.author_id:
-                await interaction.response.send_message(
-                    embed=MjrmTheme.embed("⛔ تنبيه", "هذه القنبلة ليست لك.", MjrmTheme.DANGER),
-                    ephemeral=True,
-                )
+                await self._reject_other(interaction, "هذه القنبلة ليست لك.")
                 return
             if self.resolved:
                 await interaction.response.send_message("تم حسم القنبلة بالفعل.", ephemeral=True)
@@ -229,9 +213,17 @@ class BombDefuseView(discord.ui.View):
                 item.disabled = True
             if wire == self.safe_wire:
                 pts = self.db.add_points(interaction.user.id, 30, is_win=True)
-                emb = MjrmTheme.embed("💣 تم التفكيك!", f"أعصاب حديدية! 🪙 **+30** (الرصيد: **{pts}**)", MjrmTheme.SUCCESS)
+                emb = MjrmConfig.embed(
+                    "💣 تم التفكيك!",
+                    f"أعصاب حديدية! 🪙 **+30** (الرصيد: **{pts}**)",
+                    MjrmConfig.SUCCESS,
+                )
             else:
-                emb = MjrmTheme.embed("💥 انفجار!", f"السلك الصحيح كان **{self._labels[self.safe_wire]}**.", MjrmTheme.DANGER)
+                emb = MjrmConfig.embed(
+                    "💥 انفجار!",
+                    f"السلك الصحيح كان **{self._labels[self.safe_wire]}**.",
+                    MjrmConfig.DANGER,
+                )
             self.message = interaction.message
             await interaction.response.edit_message(embed=emb, view=self)
             self.stop()
