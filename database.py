@@ -1,4 +1,5 @@
 import sqlite3
+import threading
 import time
 from pathlib import Path
 
@@ -7,154 +8,253 @@ DB_PATH = Path("mjrm.db")
 
 class Database:
     def __init__(self, path: Path = DB_PATH):
-        self.conn = sqlite3.connect(path)
+        self.path = Path(path)
+        self.conn = sqlite3.connect(self.path, check_same_thread=False, timeout=15.0)
+        self._lock = threading.RLock()
         self._init_tables()
 
     def _init_tables(self):
-        with self.conn:
-            self.conn.execute(
-                """
-                CREATE TABLE IF NOT EXISTS players (
-                    user_id INTEGER PRIMARY KEY,
-                    points INTEGER NOT NULL DEFAULT 0,
-                    wins INTEGER NOT NULL DEFAULT 0,
-                    last_daily INTEGER NOT NULL DEFAULT 0,
-                    streak INTEGER NOT NULL DEFAULT 0
-                )
-                """
-            )
-            self.conn.execute(
-                """
-                CREATE TABLE IF NOT EXISTS guild_settings (
-                    guild_id INTEGER PRIMARY KEY,
-                    welcome_channel_id INTEGER
-                )
-                """
-            )
-            # ترقية آمنة للقواعد القديمة إن لم تكن الأعمدة الجديدة موجودة
-            cols = {
-                row[1]
-                for row in self.conn.execute("PRAGMA table_info(players)").fetchall()
-            }
-            if "last_daily" not in cols:
+        with self._lock:
+            self.conn.execute("PRAGMA journal_mode=WAL;")
+            self.conn.execute("PRAGMA synchronous=NORMAL;")
+            with self.conn:
                 self.conn.execute(
-                    "ALTER TABLE players ADD COLUMN last_daily INTEGER NOT NULL DEFAULT 0"
+                    """
+                    CREATE TABLE IF NOT EXISTS players (
+                        user_id INTEGER PRIMARY KEY,
+                        points INTEGER NOT NULL DEFAULT 0,
+                        season_points INTEGER NOT NULL DEFAULT 0,
+                        wins INTEGER NOT NULL DEFAULT 0,
+                        last_daily INTEGER NOT NULL DEFAULT 0,
+                        streak INTEGER NOT NULL DEFAULT 0
+                    )
+                    """
                 )
-            if "streak" not in cols:
                 self.conn.execute(
-                    "ALTER TABLE players ADD COLUMN streak INTEGER NOT NULL DEFAULT 0"
+                    """
+                    CREATE TABLE IF NOT EXISTS guild_settings (
+                        guild_id INTEGER PRIMARY KEY,
+                        welcome_channel_id INTEGER
+                    )
+                    """
                 )
+                self.conn.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS audit_logs (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        action TEXT NOT NULL,
+                        actor_id INTEGER,
+                        target_id INTEGER,
+                        amount INTEGER NOT NULL DEFAULT 0,
+                        created_at INTEGER NOT NULL
+                    )
+                    """
+                )
+                cols = {
+                    row[1]
+                    for row in self.conn.execute("PRAGMA table_info(players)").fetchall()
+                }
+                if "last_daily" not in cols:
+                    self.conn.execute(
+                        "ALTER TABLE players ADD COLUMN last_daily INTEGER NOT NULL DEFAULT 0"
+                    )
+                if "streak" not in cols:
+                    self.conn.execute(
+                        "ALTER TABLE players ADD COLUMN streak INTEGER NOT NULL DEFAULT 0"
+                    )
+                if "season_points" not in cols:
+                    self.conn.execute(
+                        "ALTER TABLE players ADD COLUMN season_points INTEGER NOT NULL DEFAULT 0"
+                    )
 
-    def _ensure_player(self, user_id: int):
-        with self.conn:
-            self.conn.execute(
-                "INSERT OR IGNORE INTO players (user_id, points, wins, last_daily, streak) VALUES (?, 0, 0, 0, 0)",
-                (user_id,),
-            )
+    def _ensure_player_tx(self, user_id: int):
+        self.conn.execute(
+            """
+            INSERT OR IGNORE INTO players (user_id, points, season_points, wins, last_daily, streak)
+            VALUES (?, 0, 0, 0, 0, 0)
+            """,
+            (user_id,),
+        )
+
+    def _log_tx(self, action: str, amount: int, actor_id: int | None = None, target_id: int | None = None):
+        self.conn.execute(
+            """
+            INSERT INTO audit_logs (action, actor_id, target_id, amount, created_at)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (action, actor_id, target_id, amount, int(time.time())),
+        )
 
     def get_points(self, user_id: int) -> int:
-        row = self.conn.execute(
-            "SELECT points FROM players WHERE user_id = ?", (user_id,)
-        ).fetchone()
-        return int(row[0]) if row else 0
+        with self._lock:
+            row = self.conn.execute(
+                "SELECT points FROM players WHERE user_id = ?", (user_id,)
+            ).fetchone()
+            return int(row[0]) if row else 0
 
     def get_player(self, user_id: int) -> dict:
-        self._ensure_player(user_id)
-        row = self.conn.execute(
-            "SELECT points, wins, last_daily, streak FROM players WHERE user_id = ?",
-            (user_id,),
-        ).fetchone()
-        return {
-            "points": int(row[0]),
-            "wins": int(row[1]),
-            "last_daily": int(row[2]),
-            "streak": int(row[3]),
-        }
+        with self._lock:
+            with self.conn:
+                self._ensure_player_tx(user_id)
+            row = self.conn.execute(
+                "SELECT points, season_points, wins, last_daily, streak FROM players WHERE user_id = ?",
+                (user_id,),
+            ).fetchone()
+            return {
+                "points": int(row[0]),
+                "season_points": int(row[1]),
+                "wins": int(row[2]),
+                "last_daily": int(row[3]),
+                "streak": int(row[4]),
+            }
 
     def add_points(self, user_id: int, delta: int, is_win: bool = False) -> int:
-        self._ensure_player(user_id)
-        current = self.get_points(user_id)
-        new_points = max(0, current + delta)
-        with self.conn:
-            self.conn.execute(
-                "UPDATE players SET points = ?, wins = wins + ? WHERE user_id = ?",
-                (new_points, 1 if is_win else 0, user_id),
-            )
-        return new_points
+        with self._lock:
+            self.conn.execute("BEGIN IMMEDIATE")
+            try:
+                self._ensure_player_tx(user_id)
+                row = self.conn.execute(
+                    "SELECT points, season_points FROM players WHERE user_id = ?",
+                    (user_id,),
+                ).fetchone()
+                new_points = max(0, int(row[0]) + delta)
+                new_season = max(0, int(row[1]) + max(0, delta))
+                self.conn.execute(
+                    """
+                    UPDATE players
+                    SET points = ?, season_points = ?, wins = wins + ?
+                    WHERE user_id = ?
+                    """,
+                    (new_points, new_season, 1 if is_win else 0, user_id),
+                )
+                self._log_tx("game_delta", delta, target_id=user_id)
+                self.conn.commit()
+                return new_points
+            except Exception:
+                self.conn.rollback()
+                raise
 
-    def set_points(self, user_id: int, points: int):
-        self._ensure_player(user_id)
-        with self.conn:
-            self.conn.execute(
-                "UPDATE players SET points = ? WHERE user_id = ?",
-                (max(0, points), user_id),
-            )
+    def set_points(self, user_id: int, points: int, admin_id: int | None = None):
+        safe_pts = max(0, points)
+        with self._lock:
+            self.conn.execute("BEGIN IMMEDIATE")
+            try:
+                self._ensure_player_tx(user_id)
+                self.conn.execute(
+                    "UPDATE players SET points = ? WHERE user_id = ?",
+                    (safe_pts, user_id),
+                )
+                self._log_tx("admin_set", safe_pts, actor_id=admin_id, target_id=user_id)
+                self.conn.commit()
+            except Exception:
+                self.conn.rollback()
+                raise
 
     def claim_daily(self, user_id: int) -> tuple[bool, int, int, int]:
         """يعيد: (نجاح, المكافأة_أو_الثواني_المتبقية, الستريك, الرصيد_الجديد)"""
-        player = self.get_player(user_id)
         now = int(time.time())
-        cooldown = 86400  # 24 ساعة
-        elapsed = now - player["last_daily"]
+        cooldown = 86400
+        with self._lock:
+            self.conn.execute("BEGIN IMMEDIATE")
+            try:
+                self._ensure_player_tx(user_id)
+                row = self.conn.execute(
+                    "SELECT points, season_points, last_daily, streak FROM players WHERE user_id = ?",
+                    (user_id,),
+                ).fetchone()
+                pts, season_pts, last_daily, streak = (
+                    int(row[0]),
+                    int(row[1]),
+                    int(row[2]),
+                    int(row[3]),
+                )
+                elapsed = now - last_daily
+                if last_daily > 0 and elapsed < cooldown:
+                    self.conn.rollback()
+                    return False, cooldown - elapsed, streak, pts
 
-        if player["last_daily"] > 0 and elapsed < cooldown:
-            return False, cooldown - elapsed, player["streak"], player["points"]
+                new_streak = streak + 1 if (last_daily > 0 and elapsed <= cooldown * 2) else 1
+                reward = 100 + min(new_streak * 15, 150)
+                new_pts = pts + reward
+                new_season = season_pts + reward
 
-        if player["last_daily"] > 0 and elapsed <= cooldown * 2:
-            new_streak = player["streak"] + 1
-        else:
-            new_streak = 1
-
-        reward = 100 + min(new_streak * 15, 150)
-        new_points = player["points"] + reward
-
-        with self.conn:
-            self.conn.execute(
-                "UPDATE players SET points = ?, last_daily = ?, streak = ? WHERE user_id = ?",
-                (new_points, now, new_streak, user_id),
-            )
-        return True, reward, new_streak, new_points
+                self.conn.execute(
+                    """
+                    UPDATE players
+                    SET points = ?, season_points = ?, last_daily = ?, streak = ?
+                    WHERE user_id = ?
+                    """,
+                    (new_pts, new_season, now, new_streak, user_id),
+                )
+                self._log_tx("daily_claim", reward, target_id=user_id)
+                self.conn.commit()
+                return True, reward, new_streak, new_pts
+            except Exception:
+                self.conn.rollback()
+                raise
 
     def transfer_points(self, sender_id: int, receiver_id: int, amount: int) -> bool:
         if amount <= 0 or sender_id == receiver_id:
             return False
-        self._ensure_player(sender_id)
-        self._ensure_player(receiver_id)
-        sender_pts = self.get_points(sender_id)
-        if sender_pts < amount:
-            return False
-        with self.conn:
-            self.conn.execute(
-                "UPDATE players SET points = points - ? WHERE user_id = ?",
-                (amount, sender_id),
-            )
-            self.conn.execute(
-                "UPDATE players SET points = points + ? WHERE user_id = ?",
-                (amount, receiver_id),
-            )
-        return True
+        with self._lock:
+            self.conn.execute("BEGIN IMMEDIATE")
+            try:
+                self._ensure_player_tx(sender_id)
+                self._ensure_player_tx(receiver_id)
+                cur = self.conn.execute(
+                    "UPDATE players SET points = points - ? WHERE user_id = ? AND points >= ?",
+                    (amount, sender_id, amount),
+                )
+                if cur.rowcount == 0:
+                    self.conn.rollback()
+                    return False
+                self.conn.execute(
+                    "UPDATE players SET points = points + ? WHERE user_id = ?",
+                    (amount, receiver_id),
+                )
+                self._log_tx("transfer", amount, actor_id=sender_id, target_id=receiver_id)
+                self.conn.commit()
+                return True
+            except Exception:
+                self.conn.rollback()
+                raise
 
-    def top_players(self, limit: int = 10) -> list[tuple[int, int, int]]:
-        rows = self.conn.execute(
-            "SELECT user_id, points, wins FROM players ORDER BY points DESC LIMIT ?",
-            (limit,),
-        ).fetchall()
-        return [(int(r[0]), int(r[1]), int(r[2])) for r in rows]
+    def reset_season(self):
+        with self._lock:
+            self.conn.execute("BEGIN IMMEDIATE")
+            try:
+                self.conn.execute("UPDATE players SET season_points = 0")
+                self._log_tx("season_reset", 0)
+                self.conn.commit()
+            except Exception:
+                self.conn.rollback()
+                raise
+
+    def top_players(self, limit: int = 10, season: bool = False) -> list[tuple[int, int, int]]:
+        col = "season_points" if season else "points"
+        with self._lock:
+            rows = self.conn.execute(
+                f"SELECT user_id, {col}, wins FROM players ORDER BY {col} DESC, wins DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+            return [(int(r[0]), int(r[1]), int(r[2])) for r in rows]
 
     def set_welcome_channel(self, guild_id: int, channel_id: int):
-        with self.conn:
-            self.conn.execute(
-                """
-                INSERT INTO guild_settings (guild_id, welcome_channel_id)
-                VALUES (?, ?)
-                ON CONFLICT(guild_id) DO UPDATE SET welcome_channel_id = excluded.welcome_channel_id
-                """,
-                (guild_id, channel_id),
-            )
+        with self._lock:
+            with self.conn:
+                self.conn.execute(
+                    """
+                    INSERT INTO guild_settings (guild_id, welcome_channel_id)
+                    VALUES (?, ?)
+                    ON CONFLICT(guild_id) DO UPDATE SET welcome_channel_id = excluded.welcome_channel_id
+                    """,
+                    (guild_id, channel_id),
+                )
 
     def get_welcome_channel(self, guild_id: int) -> int | None:
-        row = self.conn.execute(
-            "SELECT welcome_channel_id FROM guild_settings WHERE guild_id = ?",
-            (guild_id,),
-        ).fetchone()
-        return int(row[0]) if row and row[0] is not None else None
+        with self._lock:
+            row = self.conn.execute(
+                "SELECT welcome_channel_id FROM guild_settings WHERE guild_id = ?",
+                (guild_id,),
+            ).fetchone()
+            return int(row[0]) if row and row[0] is not None else None
