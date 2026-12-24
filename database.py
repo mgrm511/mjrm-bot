@@ -2,13 +2,13 @@ import sqlite3
 import threading
 import time
 from pathlib import Path
-
-DB_PATH = Path("mjrm.db")
+from config import MjrmConfig
 
 
 class Database:
-    def __init__(self, path: Path = DB_PATH):
+    def __init__(self, path: Path = MjrmConfig.DB_PATH):
         self.path = Path(path)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
         self.conn = sqlite3.connect(self.path, check_same_thread=False, timeout=15.0)
         self._lock = threading.RLock()
         self._init_tables()
@@ -25,8 +25,10 @@ class Database:
                         points INTEGER NOT NULL DEFAULT 0,
                         season_points INTEGER NOT NULL DEFAULT 0,
                         wins INTEGER NOT NULL DEFAULT 0,
+                        win_streak INTEGER NOT NULL DEFAULT 0,
+                        best_streak INTEGER NOT NULL DEFAULT 0,
                         last_daily INTEGER NOT NULL DEFAULT 0,
-                        streak INTEGER NOT NULL DEFAULT 0
+                        daily_streak INTEGER NOT NULL DEFAULT 0
                     )
                     """
                 )
@@ -54,29 +56,34 @@ class Database:
                     row[1]
                     for row in self.conn.execute("PRAGMA table_info(players)").fetchall()
                 }
-                if "last_daily" not in cols:
-                    self.conn.execute(
-                        "ALTER TABLE players ADD COLUMN last_daily INTEGER NOT NULL DEFAULT 0"
-                    )
-                if "streak" not in cols:
-                    self.conn.execute(
-                        "ALTER TABLE players ADD COLUMN streak INTEGER NOT NULL DEFAULT 0"
-                    )
-                if "season_points" not in cols:
-                    self.conn.execute(
-                        "ALTER TABLE players ADD COLUMN season_points INTEGER NOT NULL DEFAULT 0"
-                    )
+                migrations = {
+                    "season_points": "ALTER TABLE players ADD COLUMN season_points INTEGER NOT NULL DEFAULT 0",
+                    "win_streak": "ALTER TABLE players ADD COLUMN win_streak INTEGER NOT NULL DEFAULT 0",
+                    "best_streak": "ALTER TABLE players ADD COLUMN best_streak INTEGER NOT NULL DEFAULT 0",
+                    "last_daily": "ALTER TABLE players ADD COLUMN last_daily INTEGER NOT NULL DEFAULT 0",
+                    "daily_streak": "ALTER TABLE players ADD COLUMN daily_streak INTEGER NOT NULL DEFAULT 0",
+                }
+                for col, sql in migrations.items():
+                    if col not in cols:
+                        self.conn.execute(sql)
 
     def _ensure_player_tx(self, user_id: int):
         self.conn.execute(
             """
-            INSERT OR IGNORE INTO players (user_id, points, season_points, wins, last_daily, streak)
-            VALUES (?, 0, 0, 0, 0, 0)
+            INSERT OR IGNORE INTO players
+                (user_id, points, season_points, wins, win_streak, best_streak, last_daily, daily_streak)
+            VALUES (?, 0, 0, 0, 0, 0, 0, 0)
             """,
             (user_id,),
         )
 
-    def _log_tx(self, action: str, amount: int, actor_id: int | None = None, target_id: int | None = None):
+    def _log_tx(
+        self,
+        action: str,
+        amount: int,
+        actor_id: int | None = None,
+        target_id: int | None = None,
+    ):
         self.conn.execute(
             """
             INSERT INTO audit_logs (action, actor_id, target_id, amount, created_at)
@@ -97,15 +104,20 @@ class Database:
             with self.conn:
                 self._ensure_player_tx(user_id)
             row = self.conn.execute(
-                "SELECT points, season_points, wins, last_daily, streak FROM players WHERE user_id = ?",
+                """
+                SELECT points, season_points, wins, win_streak, best_streak, last_daily, daily_streak
+                FROM players WHERE user_id = ?
+                """,
                 (user_id,),
             ).fetchone()
             return {
                 "points": int(row[0]),
                 "season_points": int(row[1]),
                 "wins": int(row[2]),
-                "last_daily": int(row[3]),
-                "streak": int(row[4]),
+                "win_streak": int(row[3]),
+                "best_streak": int(row[4]),
+                "last_daily": int(row[5]),
+                "streak": int(row[6]),
             }
 
     def add_points(self, user_id: int, delta: int, is_win: bool = False) -> int:
@@ -114,22 +126,38 @@ class Database:
             try:
                 self._ensure_player_tx(user_id)
                 row = self.conn.execute(
-                    "SELECT points, season_points FROM players WHERE user_id = ?",
+                    "SELECT points, season_points, win_streak, best_streak FROM players WHERE user_id = ?",
                     (user_id,),
                 ).fetchone()
-                new_points = max(0, int(row[0]) + delta)
-                new_season = max(0, int(row[1]) + max(0, delta))
+                pts, season_pts, streak, best = (
+                    int(row[0]),
+                    int(row[1]),
+                    int(row[2]),
+                    int(row[3]),
+                )
+                new_pts = max(0, pts + delta)
+                new_season = max(0, season_pts + max(0, delta))
+                if is_win:
+                    new_streak = streak + 1
+                    new_best = max(best, new_streak)
+                    win_inc = 1
+                else:
+                    new_streak = 0 if delta < 0 else streak
+                    new_best = best
+                    win_inc = 0
+
                 self.conn.execute(
                     """
                     UPDATE players
-                    SET points = ?, season_points = ?, wins = wins + ?
+                    SET points = ?, season_points = ?, wins = wins + ?,
+                        win_streak = ?, best_streak = ?
                     WHERE user_id = ?
                     """,
-                    (new_points, new_season, 1 if is_win else 0, user_id),
+                    (new_pts, new_season, win_inc, new_streak, new_best, user_id),
                 )
                 self._log_tx("game_delta", delta, target_id=user_id)
                 self.conn.commit()
-                return new_points
+                return new_pts
             except Exception:
                 self.conn.rollback()
                 raise
@@ -151,7 +179,6 @@ class Database:
                 raise
 
     def claim_daily(self, user_id: int) -> tuple[bool, int, int, int]:
-        """يعيد: (نجاح, المكافأة_أو_الثواني_المتبقية, الستريك, الرصيد_الجديد)"""
         now = int(time.time())
         cooldown = 86400
         with self._lock:
@@ -159,7 +186,7 @@ class Database:
             try:
                 self._ensure_player_tx(user_id)
                 row = self.conn.execute(
-                    "SELECT points, season_points, last_daily, streak FROM players WHERE user_id = ?",
+                    "SELECT points, season_points, last_daily, daily_streak FROM players WHERE user_id = ?",
                     (user_id,),
                 ).fetchone()
                 pts, season_pts, last_daily, streak = (
@@ -181,7 +208,7 @@ class Database:
                 self.conn.execute(
                     """
                     UPDATE players
-                    SET points = ?, season_points = ?, last_daily = ?, streak = ?
+                    SET points = ?, season_points = ?, last_daily = ?, daily_streak = ?
                     WHERE user_id = ?
                     """,
                     (new_pts, new_season, now, new_streak, user_id),
@@ -219,12 +246,12 @@ class Database:
                 self.conn.rollback()
                 raise
 
-    def reset_season(self):
+    def reset_season(self, admin_id: int | None = None):
         with self._lock:
             self.conn.execute("BEGIN IMMEDIATE")
             try:
                 self.conn.execute("UPDATE players SET season_points = 0")
-                self._log_tx("season_reset", 0)
+                self._log_tx("season_reset", 0, actor_id=admin_id)
                 self.conn.commit()
             except Exception:
                 self.conn.rollback()
