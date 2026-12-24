@@ -11,6 +11,7 @@ from arena_games import (
     ACTIVE_CHANNELS,
     MARATHON_BANK,
     PHOTO_QUIZ_BANK,
+    STOP_REQUESTS,
     WHERE_IS_BANK,
     close_arena_session,
     run_photo_quiz,
@@ -425,22 +426,26 @@ async def roulette_cmd(interaction: discord.Interaction, bet: int):
 @bot.tree.command(name="ماراثون", description="أسئلة متتالية جماعية ثقافية وعالمية مع لوحة صدارة")
 @app_commands.describe(rounds="عدد الجولات (3 إلى 12، الافتراضي 8)")
 async def marathon_cmd(interaction: discord.Interaction, rounds: int = 8):
-    if interaction.channel is None:
+    channel = interaction.channel
+    if channel is None:
         return
     await interaction.response.send_message(
         embed=MjrmConfig.embed("🔥 تم تجهيز الماراثون", "الجولة الأولى ستبدأ الآن!", MjrmConfig.SUCCESS),
         ephemeral=True,
     )
     asyncio.create_task(
-        run_trivia_marathon(interaction.channel, bot, db, rounds=rounds, include_ai=True)
+        run_trivia_marathon(channel, bot, db, rounds=rounds, include_ai=True)
     )
 
 
 @bot.tree.command(name="ايقاف", description="إيقاف الماراثون أو الفعالية الجماعية النشطة في الروم فوراً")
 async def stop_game_cmd(interaction: discord.Interaction):
-    if interaction.channel is None:
+    channel = interaction.channel
+    if channel is None:
         return
-    stopped = stop_channel_game(interaction.channel.id)
+    ch_id = channel.id
+    stopped = stop_channel_game(ch_id)
+    print(f"🛑 /ايقاف ch={ch_id} stopped={stopped} active={sorted(ACTIVE_CHANNELS)} stops={sorted(STOP_REQUESTS)}")
     if stopped:
         await interaction.response.send_message(
             embed=MjrmConfig.embed(
@@ -453,7 +458,7 @@ async def stop_game_cmd(interaction: discord.Interaction):
         await interaction.response.send_message(
             embed=MjrmConfig.embed(
                 "ℹ️ لا توجد فعالية",
-                "لا توجد لعبة جماعية نشطة حالياً في هذا الروم.",
+                f"لا توجد لعبة جماعية نشطة حالياً في هذا الروم (`{ch_id}`).",
                 MjrmConfig.DARK,
             ),
             ephemeral=True,
@@ -462,24 +467,26 @@ async def stop_game_cmd(interaction: discord.Interaction):
 
 @bot.tree.command(name="اين", description="تحدي تخمين الأماكن والمعالم مستمر حتى /ايقاف (+45)")
 async def where_is_cmd(interaction: discord.Interaction):
-    if interaction.channel is None:
+    channel = interaction.channel
+    if channel is None:
         return
     await interaction.response.send_message(
         embed=MjrmConfig.embed("🗺️ جاري إعداد التحدي", "استعدوا للتلميح الأول! أوقفها بـ `/ايقاف`.", MjrmConfig.SUCCESS),
         ephemeral=True,
     )
-    asyncio.create_task(run_where_is_game(interaction.channel, bot, db))
+    asyncio.create_task(run_where_is_game(channel, bot, db))
 
 
 @bot.tree.command(name="صورة", description="تحدي صور ومعالم/ظواهر مستمر حتى /ايقاف (+40)")
 async def photo_quiz_cmd(interaction: discord.Interaction):
-    if interaction.channel is None:
+    channel = interaction.channel
+    if channel is None:
         return
     await interaction.response.send_message(
         embed=MjrmConfig.embed("🖼️ جاري إطلاق التحدي", "أسرع إجابة في الشات تفوز! أوقفها بـ `/ايقاف`.", MjrmConfig.SUCCESS),
         ephemeral=True,
     )
-    asyncio.create_task(run_photo_quiz(interaction.channel, bot, db))
+    asyncio.create_task(run_photo_quiz(channel, bot, db))
 
 
 @bot.tree.command(name="تحدي", description="تحدي لاعب آخر (1v1) في حجر ورقة مقص برهان نقاط")
@@ -545,7 +552,8 @@ async def duel_cmd(
 
 @bot.tree.command(name="سباق", description="إطلاق سباق سرعة جماعي في الروم (+40 نقطة للأسرع)")
 async def speed_race_cmd(interaction: discord.Interaction):
-    if interaction.channel is None:
+    channel = interaction.channel
+    if channel is None:
         return
     await interaction.response.send_message(
         embed=MjrmConfig.embed(
@@ -553,7 +561,7 @@ async def speed_race_cmd(interaction: discord.Interaction):
         ),
         ephemeral=True,
     )
-    asyncio.create_task(run_speed_race(interaction.channel, bot, db))
+    asyncio.create_task(run_speed_race(channel, bot, db))
 
 
 @bot.tree.command(name="مافيا", description="فتح لوبي لعبة مافيا جماعية كاملة")
