@@ -35,7 +35,26 @@ MJRM_BLUE = (76, 110, 245)
 MJRM_GOLD = (224, 183, 82)
 
 def mjrm_embed(*, title=None, description=None, color=None, **kwargs):
-    """إنشاء بطاقات Discord موحدة لهوية Mjrm مع الحفاظ على ألوان الحالات."""
+    """بطاقات Mjrm Games بهوية بصرية قوية"""
+    embed = discord.Embed(
+        title=f"✦ {title} ✦" if title else None,
+        description=description,
+        color=color if color is not None else discord.Color.from_rgb(108, 60, 225),
+        **kwargs,
+    )
+    embed.set_author(
+        name="🎮 MJRM GAMES",
+        icon_url="https://cdn.discordapp.com/embed/avatars/4.png"
+    )
+    embed.set_footer(
+        text="✦ PREMIUM EXPERIENCE  •  PLAY  •  COMPETE  •  WIN ✦",
+        icon_url="https://cdn.discordapp.com/embed/avatars/2.png"
+    )
+    embed.timestamp = discord.utils.utcnow()
+    return embed
+
+# Old function kept for compatibility if needed
+def mjrm_embed_old(*, title=None, description=None, color=None, **kwargs):
     embed = discord.Embed(
         title=title,
         description=description,
@@ -2837,7 +2856,7 @@ async def games_cmd(interaction: discord.Interaction):
         pts = load_scores().get(str(interaction.user.id), 0)
         server_name = interaction.guild.name if interaction.guild else "الرسائل الخاصة"
         embed = mjrm_embed(
-            title="✦ 🎮 مركز ألعاب Mjrm Games ✦",
+            title="🎮 ✦ مركز ألعاب Mjrm Games ✦",
             description=(
                 f"مرحباً بك في صالة ألعاب **{server_name}**!\n"
                 "اختر لعبتك من القائمة أدناه، واستمتع بتجربة Mjrm Games:\n\n"
