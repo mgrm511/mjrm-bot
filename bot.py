@@ -3015,3 +3015,36 @@ if __name__ == "__main__":
     if not token:
         raise RuntimeError("متغير DISCORD_TOKEN غير مضبوط في Railway Variables")
     bot.run(token)
+
+# ===================== الردود التلقائية =====================
+AUTO_REPLIES = {
+    "سلام": "وعليكم السلام ورحمة الله 🌹",
+    "السلام عليكم": "وعليكم السلام ورحمة الله وبركاته",
+    "كيفك": "الحمد لله بخير، وأنت كيفك؟",
+    "كيف حالك": "تمام الحمد لله",
+    "شكرا": "العفو 😊",
+    "شكراً": "العفو يا بطل",
+    "بوت": "أنا هنا! اكتب /games",
+    "مرحبا": "أهلاً وسهلاً 🌟",
+    "هلا": "هلا والله",
+    "صباح الخير": "صباح النور",
+    "مساء الخير": "مساء النور",
+    "منور": "بنورك",
+    "العاب": "اكتب /games لفتح الألعاب",
+    "مساعدة": "جرب /help أو /games",
+}
+
+@bot.event
+async def on_message(message: discord.Message):
+    if message.author.bot or not message.content:
+        return
+    text = message.content.lower()
+    for trigger, reply in AUTO_REPLIES.items():
+        if trigger in text:
+            try:
+                await message.reply(reply, mention_author=False)
+            except:
+                pass
+            break
+    await bot.process_commands(message)
+
