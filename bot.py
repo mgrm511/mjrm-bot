@@ -2852,42 +2852,33 @@ async def on_member_join(member: discord.Member):
 async def create_games_menu_card(session, server_name: str, pts: int) -> discord.File:
     """بطاقة مصورة كاملة لقائمة الألعاب مع خلفية"""
     width, height = 1000, 620
-    # خلفية داكنة بنفسجية
     image = Image.new("RGB", (width, height), (25, 10, 45))
     draw = ImageDraw.Draw(image, "RGBA")
     
-    # تدرج بسيط
     for y in range(height):
         alpha = int(40 + (y / height) * 60)
         draw.line([(0, y), (width, y)], fill=(108, 60, 225, alpha))
     
-    # إطار ذهبي
     draw.rounded_rectangle((20, 20, width-20, height-20), radius=25, outline=(224, 183, 82), width=4)
     
-    # عنوان
+    # Use English for reliability + Arabic via reshape if available
     title_font = get_font(48, True)
-    draw.text((width//2, 70), "MJRM GAMES", font=title_font, fill=(224, 183, 82), anchor="mm")
-    draw.text((width//2, 120), "مركز الألعاب", font=get_font(32), fill=(255, 255, 255), anchor="mm")
+    draw.text((width//2, 80), "MJRM GAMES", font=title_font, fill=(224, 183, 82), anchor="mm")
+    draw.text((width//2, 140), "GAMES CENTER", font=get_font(32), fill=(255, 255, 255), anchor="mm")
     
-    # وصف
-    desc = f"مرحباً بك في صالة ألعاب {server_name}"
-    draw.text((width//2, 180), desc, font=get_font(24), fill=(200, 200, 220), anchor="mm")
-    
-    # قائمة الألعاب (مختصرة)
     games_text = [
-        "🔪 المافيا    🕵️ برا السالفة    👑 الروليت",
-        "🤔 لو خيروك    🏛️ عواصم    🚩 أعلام",
-        "❌ إكس أو    ✂️ حجرة ورقة مقص    🔢 تخمين",
-        "⚡ حساب سريع    ⌨️ أسرع كتابة    🧠 تحدي"
+        "MAFIA  •  OUT OF CONTEXT  •  ROULETTE",
+        "WOULD YOU RATHER  •  CAPITALS  •  FLAGS",
+        "TIC TAC TOE  •  RPS  •  GUESS NUMBER",
+        "QUICK MATH  •  FAST TYPING  •  GENIUS"
     ]
-    y_pos = 260
+    y_pos = 240
     for line in games_text:
         draw.text((width//2, y_pos), line, font=get_font(26), fill=(255, 255, 255), anchor="mm")
-        y_pos += 50
+        y_pos += 55
     
-    # رصيد
-    draw.text((width//2, height-80), f"رصيدك: {pts} نقطة", font=get_font(28, True), fill=(224, 183, 82), anchor="mm")
-    draw.text((width//2, height-40), "اختر لعبتك من القائمة أدناه", font=get_font(20), fill=(180, 180, 200), anchor="mm")
+    draw.text((width//2, height-90), f"BALANCE: {pts} POINTS", font=get_font(28, True), fill=(224, 183, 82), anchor="mm")
+    draw.text((width//2, height-45), "SELECT A GAME FROM THE MENU BELOW", font=get_font(20), fill=(180, 180, 200), anchor="mm")
     
     buffer = io.BytesIO()
     image.save(buffer, format="PNG", optimize=True)
