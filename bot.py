@@ -928,18 +928,24 @@ class MafiaGameView(BaseGameView):
         """بدء اللعبة بشكل صحيح وآمن"""
         try:
             self.channel = channel
-            asyncio.create_task(self.start_phase_timer("night"))
+            # Assign roles first
+            pids = list(self.all_players.keys())
+            if pids:
+                self.roles[pids[0]] = "مافيا"
             embed = mjrm_embed(
-                title="🌙 بدأت المافيا — الليلة الأولى!",
-                description="اكشف بطاقتك ونفذ مهمتك الليلية!\nالمرحلة تنتهي تلقائياً بعد **25 ثانية**.",
+                title="🌙 بدأت المافيا!",
+                description="اللعبة بدأت!\nالمرحلة الليلية تنتهي تلقائياً بعد **25 ثانية**.",
                 color=discord.Color.dark_blue(),
             )
-            msg = await channel.send(embed=embed, view=self)
+            msg = await channel.send(embed=embed)
             self.message = msg
+            asyncio.create_task(self.start_phase_timer("night"))
         except Exception as e:
             logger.error(f"begin_game error: {e}")
-            if channel:
-                await channel.send("⚠️ تعذر بدء اللعبة، حاول مرة أخرى.")
+            try:
+                await channel.send(f"⚠️ خطأ في البدء: {e}")
+            except:
+                pass
 
     async def start_phase_timer(self, phase: str):
         """مؤقت تلقائي 25 ثانية لكل مرحلة"""
