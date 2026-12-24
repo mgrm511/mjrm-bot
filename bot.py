@@ -2907,10 +2907,10 @@ async def balance_cmd(interaction: discord.Interaction, member: discord.Member =
     target = member or interaction.user
     pts = load_scores().get(str(target.id), 0)
     level = get_level(pts)
-    # card = await create_mjrm_member_card  # disabled for speed in some games(target, "Player Profile", "YOUR BALANCE", f"{pts} POINTS  •  {level}", bot.http_session)
+    card = await create_mjrm_member_card(target, "Player Profile", "YOUR BALANCE", f"{pts} POINTS  •  {level}", bot.http_session)
     embed = mjrm_embed(title="💰 محفظة نقاط Mjrm", description=f"العضو: {target.mention}\nالرصيد الحالي: **{pts} نقطة**\nالمستوى: **{level}**", color=discord.Color.gold())
     embed.set_image(url="attachment://mjrm_member_card.png")
-    await interaction.response.send_message(embed=embed)
+    await interaction.response.send_message(embed=embed, file=card)
 
 
 @bot.tree.command(name="top", description="عرض قائمة المتصدرين")
@@ -2922,9 +2922,9 @@ async def top_cmd(interaction: discord.Interaction):
     top_players = sorted(scores.items(), key=lambda x: x[1], reverse=True)[:10]
     desc = "\n".join([f"**{idx}.** <@{uid}> — `{pts}` نقطة ({get_level(pts)})" for idx, (uid, pts) in enumerate(top_players, 1)])
     embed = mjrm_embed(title="🏆 لوحة أبطال Mjrm Games", description=desc, color=discord.Color.gold())
-    # card = await create_mjrm_member_card  # disabled for speed in some games(interaction.user, "Hall Of Fame", "TOP PLAYERS", "COMPETE  •  WIN  •  LEAD", bot.http_session)
+    card = await create_mjrm_member_card(interaction.user, "Hall Of Fame", "TOP PLAYERS", "COMPETE  •  WIN  •  LEAD", bot.http_session)
     embed.set_image(url="attachment://mjrm_member_card.png")
-    await interaction.response.send_message(embed=embed)
+    await interaction.response.send_message(embed=embed, file=card)
 
 
 @bot.tree.command(name="help", description="عرض دليل أوامر Mjrm Games")
