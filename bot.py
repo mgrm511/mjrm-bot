@@ -2426,18 +2426,6 @@ class GamesSelectMenu(discord.ui.Select):
             discord.SelectOption(label="أسئلة ثقافية", value="cultural", description="معلومات عامة متنوعة", emoji="💡"),
             discord.SelectOption(label="من القائل؟", value="quote", description="من صاحب هذه المقولة؟", emoji="💬"),
             discord.SelectOption(label="سباق الأرقام", value="numrace", description="عد بالترتيب • من يغلط يخرج", emoji="🔢"),
-            discord.SelectOption(label="صحيح أو خطأ", value="truefalse", description="جملة سريعة • صحيح أو خطأ", emoji="✅"),
-            discord.SelectOption(label="خمن الكلمة", value="wordguess", description="خمن من الوصف", emoji="🔤"),
-            discord.SelectOption(label="من الأسرع؟", value="multiquiz", description="5 جولات أسئلة تراكم نقاط", emoji="🧠"),
-            discord.SelectOption(label="لعبة السلسلة", value="chain", description="آخر حرف → أول حرف", emoji="🔗"),
-            discord.SelectOption(label="إقصاء سريع", value="elim", description="من يغلط يخرج", emoji="⚡"),
-            discord.SelectOption(label="تحدي الذاكرة", value="memory", description="تذكر التسلسل", emoji="🧠"),
-            discord.SelectOption(label="من يعرف أكثر؟", value="category", description="أسئلة بفئات", emoji="📚"),
-            discord.SelectOption(label="عكس الكلمة", value="reverse", description="اكتب الكلمة معكوسة", emoji="🔄"),
-            discord.SelectOption(label="أكمل النمط", value="pattern", description="أكمل التسلسل", emoji="🔢"),
-            discord.SelectOption(label="أسئلة سعودية", value="saudi", description="من يعرف أكثر عن السعودية", emoji="🇸🇦"),
-            discord.SelectOption(label="تحدي المترادفات", value="synonym", description="ما مرادف الكلمة؟", emoji="📝"),
-            discord.SelectOption(label="ووردل عربي", value="wordle", description="خمن الكلمة", emoji="🟩"),
         ]
         super().__init__(placeholder="🎯 اختر اللعبة التي تريد بدءها...", min_values=1, max_values=1, options=options)
 
@@ -3045,3 +3033,4 @@ async def on_message(message: discord.Message):
                 pass
             break
     await bot.process_commands(message)
+
