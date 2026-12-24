@@ -1149,8 +1149,8 @@ class MafiaLobbyView(BaseGameView):
 
     @discord.ui.button(label="بدء المافيا", emoji="🔥", style=discord.ButtonStyle.danger)
     async def start_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
-        if self.force_closed or interaction.user.id != self.host.id or len(self.players) < 4:
-            await interaction.response.send_message("⚠️ تحتاج 4 لاعبين على الأقل وأن تكون المنظم!", ephemeral=True)
+        if self.force_closed or interaction.user.id != self.host.id or len(self.players) < 1:
+            await interaction.response.send_message("⚠️ تحتاج لاعب واحد على الأقل وأن تكون المنظم!", ephemeral=True)
             return
         self.started = True
         gv = MafiaGameView(self.host, self.players, self.channel_id, self.http_session)
