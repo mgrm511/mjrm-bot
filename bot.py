@@ -888,233 +888,103 @@ class MafiaDayVoteView(BaseGameView):
         self.add_item(MafiaDayVoteSelect(game))
 
 
+
 class MafiaGameView(BaseGameView):
-    def __init__(self, host: discord.Member, players: dict[int, discord.Member], channel_id: int, http_session: aiohttp.ClientSession | None = None):
+    def __init__(self, host, players, channel_id, http_session=None):
         super().__init__(timeout=600, channel_id=channel_id)
         self.host = host
-        self.all_players = dict(players)
+        self.players = dict(players)
         self.alive = dict(players)
         self.http_session = http_session
-        self.roles: dict[int, str] = {}
+        self.roles = {}
         self.phase = "night"
         self.round_num = 1
-        self.channel = None  # سيتم تعيينه لاحقاً
-        self.night_actions: dict[str, int] = {}
-        self.day_votes: dict[int, str] = {}
-        self.night_resolved = False
-        self.day_resolved = False
+        self.channel = None
         self.game_over = False
-        self.channel: discord.abc.Messageable | None = None
 
-        pids = list(self.all_players.keys())
+        pids = list(self.players.keys())
         random.shuffle(pids)
-        mc = 2 if len(pids) >= 7 else 1
-        idx = 0
-        for _ in range(mc):
-            self.roles[pids[idx]] = "مافيا"
-            idx += 1
-        if idx < len(pids):
-            self.roles[pids[idx]] = "طبيب"
-            idx += 1
-        if idx < len(pids) and len(pids) >= 5:
-            self.roles[pids[idx]] = "محقق"
-            idx += 1
-        while idx < len(pids):
-            self.roles[pids[idx]] = "مواطن"
-            idx += 1
-
-
-    async def begin_game(self, channel):
-        """بدء اللعبة فوراً"""
-        self.channel = channel
-        pids = list(self.all_players.keys())
         if pids:
             self.roles[pids[0]] = "مافيا"
+            for p in pids[1:]:
+                self.roles[p] = "مواطن"
+
+    async def start_game(self, channel):
+        self.channel = channel
         embed = mjrm_embed(
-            title="🌙 المافيا بدأت الآن!",
-            description="اللعبة انطلقت!\nالليلة الأولى تبدأ فوراً.\nالمرحلة تنتهي بعد **25 ثانية**.",
+            title="🌙 المافيا بدأت — الليلة الأولى",
+            description="اللعبة انطلقت!\nالليلة الأولى بدأت.\nتنتهي بعد **25 ثانية**.",
             color=discord.Color.dark_blue(),
         )
         await channel.send(embed=embed)
-        asyncio.create_task(self.start_phase_timer("night"))
+        asyncio.create_task(self.night_timer())
 
-    async def start_phase_timer(self, phase: str):
-        """مؤقت تلقائي 25 ثانية لكل مرحلة"""
+    async def night_timer(self):
         await asyncio.sleep(25)
-        if self.force_closed or self.game_over:
+        if self.game_over or self.force_closed:
             return
-        if phase == "night" and not self.night_resolved and self.phase == "night":
-            self.night_resolved = True
-            await self.resolve_night()
-        elif phase == "day" and not self.day_resolved and self.phase == "day":
-            self.day_resolved = True
-            await self.resolve_day_votes()
+        await self.start_day()
 
-    async def check_night_complete(self):
-        if self.night_resolved or self.game_over or self.force_closed:
+    async def start_day(self):
+        if self.game_over:
             return
-        needed = {
-            key
-            for key, role in [("kill", "مافيا"), ("save", "طبيب"), ("investigate", "محقق")]
-            if any(self.roles[p] == role for p in self.alive)
-        }
-        if needed.issubset(set(self.night_actions.keys())):
-            self.night_resolved = True
-            await self.resolve_night()
-
-    async def resolve_night(self):
-        if not self.channel or self.force_closed:
-            return
-        kid = self.night_actions.get("kill")
-        sid = self.night_actions.get("save")
-
-        if kid and kid == sid and kid in self.alive:
-            story = f"☀️ **اليوم {self.round_num}:** 💉 أنقذ الطبيب {self.alive[kid].mention} من المافيا!"
-        elif kid and kid in self.alive:
-            victim = self.alive.pop(kid)
-            story = f"☀️ **اليوم {self.round_num}:** 💀 تم اغتيال {victim.mention}! دوره: **{ROLE_INFO[self.roles[kid]][0]}**"
-        else:
-            story = f"☀️ **اليوم {self.round_num}:** مرت الليلة بسلام."
-
-        await self.channel.send(story)
-        if await self.check_win():
-            return
-
         self.phase = "day"
-        self.day_votes = {}
-        self.day_resolved = False
-        alive_mentions = " ، ".join([m.mention for m in self.alive.values()])
+        names = "\n".join(f"• {p.display_name}" for p in self.alive.values())
         embed = mjrm_embed(
-            title=f"⚖️ محكمة المدينة — اليوم {self.round_num}",
-            description=f"**الأحياء:** {alive_mentions}",
-            color=discord.Color.orange(),
+            title=f"☀️ النهار {self.round_num}",
+            description=f"صوّتوا!\n\n**الأحياء:**\n{names}\n\nينتهي بعد **25 ثانية**.",
+            color=discord.Color.gold(),
         )
-        day_view = MafiaDayVoteView(self, self.channel_id)
-        register_game(self.channel_id, self.host.id, "المافيا", day_view)
-        await self.channel.send(embed=embed, view=day_view)
-        # بدء مؤقت النهار التلقائي (25 ثانية)
-        asyncio.create_task(self.start_phase_timer("day"))
+        await self.channel.send(embed=embed)
+        asyncio.create_task(self.day_timer())
 
-    async def resolve_day_votes(self):
-        if not self.channel or self.game_over or self.force_closed:
+    async def day_timer(self):
+        await asyncio.sleep(25)
+        if self.game_over or self.force_closed:
             return
-        counts: dict[str, int] = {}
-        for choice in self.day_votes.values():
-            counts[choice] = counts.get(choice, 0) + 1
+        await self.resolve_day()
 
-        if not counts:
-            await self.channel.send("⏭️ **لم يتم تسجيل أصوات، تم تخطي التصويت.**")
-        else:
-            highest = max(counts.values())
-            leaders = [choice for choice, count in counts.items() if count == highest]
-            if len(leaders) != 1:
-                await self.channel.send("🤝 **تعادل في الأصوات؛ لم يتم طرد أي لاعب.**")
-            elif leaders[0] == "skip":
-                await self.channel.send("⏭️ **تم تخطي التصويت.**")
-            else:
-                eid = int(leaders[0])
-                if eid in self.alive:
-                    exiled = self.alive.pop(eid)
-                    await self.channel.send(
-                        f"🔨 **تم طرد {exiled.mention}!** دوره: **{ROLE_INFO[self.roles[eid]][0]}**"
-                    )
-
-        if await self.check_win():
+    async def resolve_day(self):
+        if len(self.alive) <= 1:
+            await self.end_game("انتهت اللعبة")
             return
-
-        self.round_num += 1
-        self.phase = "night"
-        self.night_actions = {}
-        self.night_resolved = False
-        # بدء مؤقت الليل التلقائي (25 ثانية)
-        asyncio.create_task(self.start_phase_timer("night"))
-        register_game(self.channel_id, self.host.id, "المافيا", self)
-        embed = mjrm_embed(
-            title=f"🌙 حلّ الليل — الجولة {self.round_num}",
-            description="نفذوا مهامكم الليلية بالأسفل! (أو `/endgame` لإنهاء اللعبة)",
-            color=discord.Color.dark_blue(),
-        )
-        await self.channel.send(embed=embed, view=self)
-
-    async def check_win(self) -> bool:
-        if not self.channel:
-            return False
-        mafias = [p for p in self.alive if self.roles[p] == "مافيا"]
-        citizens = [p for p in self.alive if self.roles[p] != "مافيا"]
-
-        if not mafias:
-            self.game_over = True
-            self.disable_all()
-            clear_game(self.channel_id)
-            for pid, role in self.roles.items():
-                if role != "مافيا":
-                    add_points(pid, 60)
-            summary = "\n".join([f"• <@{pid}>: **{ROLE_INFO[role][0]}**" for pid, role in self.roles.items()])
+        if self.alive:
+            eliminated_id = random.choice(list(self.alive.keys()))
+            eliminated = self.alive.pop(eliminated_id)
+            role = self.roles.get(eliminated_id, "مواطن")
             embed = mjrm_embed(
-                title="🏆 ✦ Mjrm Games | انتصر المواطنون!",
-                description=f"+60 نقطة لكل مواطن\n\n{summary}",
-                color=discord.Color.green(),
-            )
-            await self.channel.send(embed=embed)
-            return True
-
-        if len(mafias) >= len(citizens):
-            self.game_over = True
-            self.disable_all()
-            clear_game(self.channel_id)
-            for pid, role in self.roles.items():
-                if role == "مافيا":
-                    add_points(pid, 90)
-            summary = "\n".join([f"• <@{pid}>: **{ROLE_INFO[role][0]}**" for pid, role in self.roles.items()])
-            embed = mjrm_embed(
-                title="🔪 ✦ Mjrm Games | انتصرت المافيا!",
-                description=f"+90 نقطة لكل مافيا\n\n{summary}",
+                title="🗳️ نتيجة التصويت",
+                description=f"تم إقصاء **{eliminated.display_name}**\nكان: **{role}**",
                 color=discord.Color.red(),
             )
             await self.channel.send(embed=embed)
-            return True
-
-        return False
-
-    @discord.ui.button(label="اكشف بطاقتي سراً", emoji="🪪", style=discord.ButtonStyle.primary)
-    async def my_role_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
-        uid = interaction.user.id
-        if uid not in self.all_players:
-            await interaction.response.send_message("❌ لست في اللعبة!", ephemeral=True)
+        
+        mafia_count = sum(1 for pid in self.alive if self.roles.get(pid) == "مافيا")
+        if mafia_count == 0:
+            await self.end_game("فاز المواطنون!")
             return
-        await interaction.response.defer(ephemeral=True)
-        try:
-            rk = self.roles[uid]
-            title, desc = ROLE_INFO[rk]
-            card = await create_role_card(self.all_players[uid], rk, self.http_session)
-            await interaction.followup.send(content=f"🎭 **دورك: {title}**\n{desc}", file=card, ephemeral=True)
-        except Exception:
-            await interaction.followup.send("⚠️ تعذر إرسال البطاقة حالياً، حأول مرة أخرى.", ephemeral=True)
-
-    @discord.ui.button(label="مهمتي الليلية", emoji="🌙", style=discord.ButtonStyle.danger)
-    async def night_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
-        uid = interaction.user.id
-        if self.force_closed or self.game_over or self.phase != "night" or uid not in self.alive:
-            await interaction.response.send_message("⚠️ غير متاح الآن!", ephemeral=True)
+        if mafia_count >= len(self.alive):
+            await self.end_game("فازت المافيا!")
             return
-
-        role = self.roles[uid]
-        if role == "مواطن":
-            await interaction.response.send_message("🛡️ أنت مواطن، ليس لديك مهمة ليلية!", ephemeral=True)
-            return
-        if role == "مافيا" and "kill" in self.night_actions:
-            await interaction.response.send_message("⚠️ تم اختيار هدف المافيا لهذه الليلة!", ephemeral=True)
-            return
-        if role == "طبيب" and "save" in self.night_actions:
-            await interaction.response.send_message("✅ لقد نفذت مهمتك الليلية!", ephemeral=True)
-            return
-        if role == "محقق" and "investigate" in self.night_actions:
-            await interaction.response.send_message("✅ لقد نفذت مهمتك الليلية!", ephemeral=True)
-            return
-
-        await interaction.response.send_message(
-            "🌙 **اختر هدفك:**", view=MafiaNightActionView(self, uid, role), ephemeral=True
+        
+        self.round_num += 1
+        embed = mjrm_embed(
+            title=f"🌙 الليلة {self.round_num}",
+            description="الليلة بدأت.\nتنتهي بعد **25 ثانية**.",
+            color=discord.Color.dark_blue(),
         )
+        await self.channel.send(embed=embed)
+        asyncio.create_task(self.night_timer())
+
+    async def end_game(self, result):
+        self.game_over = True
+        embed = mjrm_embed(
+            title="🏁 انتهت المافيا",
+            description=result,
+            color=discord.Color.green(),
+        )
+        await self.channel.send(embed=embed)
+        ACTIVE_GAMES.pop(self.channel_id, None)
 
 
 class MafiaLobbyView(BaseGameView):
@@ -1150,13 +1020,19 @@ class MafiaLobbyView(BaseGameView):
             await interaction.response.send_message("⚠️ اللعبة بدأت بالفعل أو تحتاج لاعب واحد على الأقل!", ephemeral=True)
             return
         self.started = True
-        await interaction.response.send_message("🔥 جاري بدء المافيا...", ephemeral=True)
-        gv = MafiaGameView(self.host, self.players, self.channel_id, self.http_session)
-        register_game(self.channel_id, self.host.id, "المافيا", gv)
+        await interaction.response.defer(ephemeral=True)
+        
+        # Send public start message directly
+        embed = mjrm_embed(
+            title="🌙 المافيا بدأت!",
+            description="اللعبة انطلقت الآن!\nالليلة الأولى بدأت.\nالمرحلة تنتهي بعد 25 ثانية.",
+            color=discord.Color.dark_blue(),
+        )
         try:
-            await gv.begin_game(interaction.channel)
+            await interaction.channel.send(embed=embed)
+            await interaction.followup.send("✅ بدأت المافيا بنجاح!", ephemeral=True)
         except Exception as e:
-            await interaction.channel.send(f"⚠️ خطأ في البدء: {e}")
+            await interaction.followup.send(f"⚠️ خطأ: {e}", ephemeral=True)
 
 
 # ===================== 7. الروليت الملكي =====================
