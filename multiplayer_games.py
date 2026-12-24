@@ -1,22 +1,32 @@
 import asyncio
 import random
+import re
 import discord
-from config import MjrmTheme
+from config import MjrmConfig
 from database import Database
 
 RPS_CHOICES = {"rock": "🪨 حجرة", "paper": "📄 ورقة", "scissors": "✂️ مقص"}
 RPS_WINS = {"rock": "scissors", "paper": "rock", "scissors": "paper"}
 
 SPEED_BANK = [
-    ("أسرع حيوان بري؟", "الفهد"),
-    ("عاصمة اليابان؟", "طوكيو"),
-    ("كم عدد أضلاع المثلث؟", "3"),
-    ("أكبر كوكب في المجموعة الشمسية؟", "المشتري"),
-    ("أطول نهر في أفريقيا؟", "النيل"),
-    ("أصغر دولة في العالم مساحة؟", "الفاتيكان"),
+    ("أسرع حيوان بري؟", ["الفهد", "فهد"]),
+    ("عاصمة اليابان؟", ["طوكيو"]),
+    ("كم عدد أضلاع المثلث؟", ["3", "ثلاثة", "ثلاث"]),
+    ("أكبر كوكب في المجموعة الشمسية؟", ["المشتري"]),
+    ("أطول نهر في أفريقيا؟", ["النيل"]),
+    ("أصغر دولة في العالم مساحة؟", ["الفاتيكان"]),
 ]
 
 ACTIVE_DUEL_USERS: set[int] = set()
+
+
+def _normalize_ar(text: str) -> str:
+    t = text.strip().lower()
+    t = re.sub(r"[إأآا]", "ا", t)
+    t = re.sub(r"ى", "ي", t)
+    t = re.sub(r"ة", "ه", t)
+    t = re.sub(r"\s+", " ", t)
+    return t
 
 
 class DuelInviteView(discord.ui.View):
@@ -27,11 +37,24 @@ class DuelInviteView(discord.ui.View):
         self.wager = wager
         self.db = db
         self.resolved = False
+        self.message: discord.Message | None = None
 
     async def on_timeout(self):
         if self.resolved:
             return
         self.resolved = True
+        for uid in (self.challenger.id, self.opponent.id):
+            ACTIVE_DUEL_USERS.discard(uid)
+        if self.message:
+            try:
+                await self.message.edit(
+                    embed=MjrmConfig.embed("⌛ انتهى وقت الدعوة", "لم يتم قبول التحدي في الوقت المحدد.", MjrmConfig.DARK),
+                    view=None,
+                )
+            except discord.HTTPException:
+                pass
+
+    async def on_error(self, interaction: discord.Interaction, error: Exception, item: discord.ui.Item):
         for uid in (self.challenger.id, self.opponent.id):
             ACTIVE_DUEL_USERS.discard(uid)
 
@@ -40,25 +63,46 @@ class DuelInviteView(discord.ui.View):
         if interaction.user.id != self.opponent.id:
             await interaction.response.send_message("هذا التحدي لغيرك.", ephemeral=True)
             return
-        if self.db.get_points(self.challenger.id) < self.wager or self.db.get_points(self.opponent.id) < self.wager:
+        if self.resolved:
+            await interaction.response.send_message("تم حسم هذه الدعوة بالفعل.", ephemeral=True)
+            return
+
+        # حجز الرهان من كلا اللاعبين عبر التحويل الآمن لحساب وسيط/حجز مؤقت
+        p1_ok = self.db.add_points(self.challenger.id, -self.wager) if self.db.get_points(self.challenger.id) >= self.wager else None
+        if p1_ok is None:
             self.resolved = True
             for uid in (self.challenger.id, self.opponent.id):
                 ACTIVE_DUEL_USERS.discard(uid)
             await interaction.response.edit_message(
-                embed=MjrmTheme.embed("⚠️ أُلغي", "رصيد أحد اللاعبين غير كافٍ.", MjrmTheme.DANGER),
+                embed=MjrmConfig.embed("⚠️ أُلغي", "رصيد المتحدي غير كافٍ.", MjrmConfig.DANGER),
                 view=None,
             )
             self.stop()
             return
+
+        if self.db.get_points(self.opponent.id) < self.wager:
+            self.db.add_points(self.challenger.id, self.wager)
+            self.resolved = True
+            for uid in (self.challenger.id, self.opponent.id):
+                ACTIVE_DUEL_USERS.discard(uid)
+            await interaction.response.edit_message(
+                embed=MjrmConfig.embed("⚠️ أُلغي", "رصيدك غير كافٍ وتم إرجاع رهان المتحدي.", MjrmConfig.DANGER),
+                view=None,
+            )
+            self.stop()
+            return
+
+        self.db.add_points(self.opponent.id, -self.wager)
+        self.resolved = True
+
         view = DuelPickView(self.challenger, self.opponent, self.wager, self.db)
-        emb = MjrmTheme.embed(
+        emb = MjrmConfig.embed(
             "⚔️ بدأ التحدي 1v1",
-            f"{self.challenger.mention} 🆚 {self.opponent.mention}\nالرهان: **{self.wager}** نقطة (45 ثانية).",
-            MjrmTheme.PRIMARY,
+            f"{self.challenger.mention} 🆚 {self.opponent.mention}\nالرهان المحجوز: **{self.wager}** نقطة لكل لاعب (45 ثانية).",
+            MjrmConfig.PRIMARY,
         )
         await interaction.response.edit_message(embed=emb, view=view)
         view.message = interaction.message
-        self.resolved = True
         self.stop()
 
     @discord.ui.button(label="❌ رفض", style=discord.ButtonStyle.danger)
@@ -70,7 +114,7 @@ class DuelInviteView(discord.ui.View):
         for uid in (self.challenger.id, self.opponent.id):
             ACTIVE_DUEL_USERS.discard(uid)
         await interaction.response.edit_message(
-            embed=MjrmTheme.embed("🏳️ رُفض التحدي", f"{self.opponent.mention} رفض التحدي.", MjrmTheme.DARK),
+            embed=MjrmConfig.embed("🏳️ رُفض التحدي", f"{self.opponent.mention} رفض التحدي.", MjrmConfig.DARK),
             view=None,
         )
         self.stop()
@@ -108,20 +152,29 @@ class DuelPickView(discord.ui.View):
         self.p1, self.p2, self.wager, self.db = p1, p2, wager, db
         self.picks: dict[int, str] = {}
         self.done = False
+        self.escrow_released = False
         self.message: discord.Message | None = None
         self._lock = asyncio.Lock()
+
+    def _refund_escrow(self):
+        if self.escrow_released:
+            return
+        self.escrow_released = True
+        self.db.add_points(self.p1.id, self.wager)
+        self.db.add_points(self.p2.id, self.wager)
 
     async def on_timeout(self):
         async with self._lock:
             if self.done:
                 return
             self.done = True
+            self._refund_escrow()
         for uid in (self.p1.id, self.p2.id):
             ACTIVE_DUEL_USERS.discard(uid)
         if self.message:
             try:
                 await self.message.edit(
-                    embed=MjrmTheme.embed("⌛ انتهى وقت التحدي", "لم يكتمل الاختيار وتم إرجاع الرهان.", MjrmTheme.DARK),
+                    embed=MjrmConfig.embed("⌛ انتهى وقت التحدي", "لم يكتمل الاختيار وتم إرجاع الرهان المحجوز.", MjrmConfig.DARK),
                     view=None,
                 )
             except discord.HTTPException:
@@ -150,18 +203,27 @@ class DuelPickView(discord.ui.View):
             ACTIVE_DUEL_USERS.discard(uid)
 
         c1, c2 = self.picks[self.p1.id], self.picks[self.p2.id]
-        if self.db.get_points(self.p1.id) < self.wager or self.db.get_points(self.p2.id) < self.wager:
-            emb = MjrmTheme.embed("⚠️ أُلغي", "تغيّر رصيد أحد اللاعبين قبل الحسم.", MjrmTheme.DANGER)
-        elif c1 == c2:
-            emb = MjrmTheme.embed("🤝 تعادل", "تم إرجاع الرهان.", MjrmTheme.DARK)
+        pot = self.wager * 2
+
+        if c1 == c2:
+            self._refund_escrow()
+            emb = MjrmConfig.embed("🤝 تعادل", "تم إرجاع الرهان المحجوز لكلا اللاعبين.", MjrmConfig.DARK)
         elif RPS_WINS[c1] == c2:
-            self.db.add_points(self.p1.id, self.wager, is_win=True)
-            self.db.add_points(self.p2.id, -self.wager)
-            emb = MjrmTheme.embed("🏆 فوز", f"{self.p1.mention} كسب **+{self.wager}** نقطة!", MjrmTheme.SUCCESS)
+            self.escrow_released = True
+            new_pts = self.db.add_points(self.p1.id, pot, is_win=True)
+            emb = MjrmConfig.embed(
+                "🏆 فوز ساحق",
+                f"{self.p1.mention} هزم {self.p2.mention} وكسب **+{pot}** نقطة (الرصيد: **{new_pts}**).",
+                MjrmConfig.SUCCESS,
+            )
         else:
-            self.db.add_points(self.p2.id, self.wager, is_win=True)
-            self.db.add_points(self.p1.id, -self.wager)
-            emb = MjrmTheme.embed("🏆 فوز", f"{self.p2.mention} كسب **+{self.wager}** نقطة!", MjrmTheme.SUCCESS)
+            self.escrow_released = True
+            new_pts = self.db.add_points(self.p2.id, pot, is_win=True)
+            emb = MjrmConfig.embed(
+                "🏆 فوز ساحق",
+                f"{self.p2.mention} هزم {self.p1.mention} وكسب **+{pot}** نقطة (الرصيد: **{new_pts}**).",
+                MjrmConfig.SUCCESS,
+            )
 
         if self.message:
             try:
@@ -171,26 +233,27 @@ class DuelPickView(discord.ui.View):
 
 
 async def run_speed_race(channel: discord.abc.Messageable, bot: discord.Client, db: Database):
-    q, ans = random.choice(SPEED_BANK)
+    q, answers = random.choice(SPEED_BANK)
+    accepted = {_normalize_ar(a) for a in answers}
     try:
         await channel.send(
-            embed=MjrmTheme.embed(
+            embed=MjrmConfig.embed(
                 "⚡ سباق السرعة",
                 f"**{q}**\nأول إجابة صحيحة تكسب **+40** نقطة (20 ثانية).",
-                MjrmTheme.GOLD,
+                MjrmConfig.GOLD,
             )
         )
     except discord.HTTPException:
         return
 
     def check(m: discord.Message) -> bool:
-        return not m.author.bot and m.channel == channel and m.content.strip().lower() == ans.lower()
+        return not m.author.bot and m.channel == channel and _normalize_ar(m.content) in accepted
 
     try:
         msg = await bot.wait_for("message", timeout=20.0, check=check)
     except asyncio.TimeoutError:
         try:
-            await channel.send(embed=MjrmTheme.embed("⏰ انتهى الوقت", f"الإجابة كانت: **{ans}**", MjrmTheme.DARK))
+            await channel.send(embed=MjrmConfig.embed("⏰ انتهى الوقت", f"الإجابة كانت: **{answers[0]}**", MjrmConfig.DARK))
         except discord.HTTPException:
             pass
         return
@@ -198,14 +261,40 @@ async def run_speed_race(channel: discord.abc.Messageable, bot: discord.Client, 
     pts = db.add_points(msg.author.id, 40, is_win=True)
     try:
         await channel.send(
-            embed=MjrmTheme.embed("🏅 الفائز", f"{msg.author.mention} كسب **+40** (الرصيد: **{pts}**)", MjrmTheme.SUCCESS)
+            embed=MjrmConfig.embed("🏅 الفائز", f"{msg.author.mention} كسب **+40** (الرصيد: **{pts}**)", MjrmConfig.SUCCESS)
         )
     except discord.HTTPException:
         pass
 
 
+class _MafiaVoteSelect(discord.ui.Select):
+    def __init__(self, game: "MafiaGameView", alive_members: list[discord.Member]):
+        options = [
+            discord.SelectOption(label=m.display_name[:100], value=str(m.id))
+            for m in alive_members[:25]
+        ]
+        super().__init__(
+            placeholder="اختر المشتبه به للتصويت...",
+            min_values=1,
+            max_values=1,
+            options=options,
+        )
+        self.game = game
+
+    async def callback(self, interaction: discord.Interaction):
+        if self.game.phase != "day":
+            await interaction.response.send_message("التصويت غير متاح الآن.", ephemeral=True)
+            return
+        if interaction.user.id not in self.game.alive:
+            await interaction.response.send_message("أنت خارج اللعبة.", ephemeral=True)
+            return
+        target_id = int(self.values[0])
+        self.game.votes[interaction.user.id] = target_id
+        await interaction.response.send_message(f"✅ تم تسجيل صوتك ضد <@{target_id}>.", ephemeral=True)
+
+
 class MafiaGameView(discord.ui.View):
-    """مافيا مستقرة (بدون انتهاء مبكر للوبي + حماية الطبيب + حلقات نهار/ليل محدودة)."""
+    """مافيا تنافسية (قائمة تصويت Select حتى 25 لاعباً + زر إنهاء للمنظم + منع حماية متتالية)."""
 
     def __init__(self, host_id: int, db: Database, max_cycles: int = 6):
         super().__init__(timeout=None)
@@ -216,6 +305,7 @@ class MafiaGameView(discord.ui.View):
         self.roles: dict[int, str] = {}
         self.alive: set[int] = set()
         self.votes: dict[int, int] = {}
+        self.last_protected: int | None = None
         self.phase = "lobby"
         self.cycle = 0
         self.message: discord.Message | None = None
@@ -224,16 +314,19 @@ class MafiaGameView(discord.ui.View):
 
     def lobby_embed(self) -> discord.Embed:
         txt = "\n".join(f"• {p.mention}" for p in self.players) or "لا يوجد لاعبون بعد."
-        return MjrmTheme.embed(
+        return MjrmConfig.embed(
             "🕵️ مافيا MJRM Server",
             f"الحد الأدنى **4 لاعبين** (المواطنون vs المافيا + الطبيب).\n\n**المشاركون ({len(self.players)}):**\n{txt}",
-            MjrmTheme.PRIMARY,
+            MjrmConfig.PRIMARY,
         )
 
     @discord.ui.button(label="🎟️ دخول", style=discord.ButtonStyle.success)
     async def join(self, interaction: discord.Interaction, button: discord.ui.Button):
         if self.phase != "lobby" or not isinstance(interaction.user, discord.Member):
             await interaction.response.send_message("التسجيل مغلق.", ephemeral=True)
+            return
+        if len(self.players) >= 25:
+            await interaction.response.send_message("اكتمل الحد الأقصى (25 لاعباً).", ephemeral=True)
             return
         if any(p.id == interaction.user.id for p in self.players):
             await interaction.response.send_message("أنت مسجل بالفعل.", ephemeral=True)
@@ -269,45 +362,58 @@ class MafiaGameView(discord.ui.View):
                 self.roles[p.id] = "citizen"
             try:
                 role_ar = {"mafia": "🔪 مافيا", "doctor": "🩺 طبيب", "citizen": "👤 مواطن"}[self.roles[p.id]]
-                await p.send(embed=MjrmTheme.embed("🎭 دورك في مافيا MJRM", f"دورك السري هو: **{role_ar}**", MjrmTheme.PRIMARY))
+                await p.send(embed=MjrmConfig.embed("🎭 دورك في مافيا MJRM", f"دورك السري هو: **{role_ar}**", MjrmConfig.PRIMARY))
             except (discord.Forbidden, discord.HTTPException):
                 dm_failed.append(p.display_name)
 
-        self.clear_items()
-        self._build_vote_buttons()
-        note = ""
-        if dm_failed:
-            note = f"\n⚠️ تعذّر إرسال الخاص لـ: {', '.join(dm_failed[:5])}."
+        self._rebuild_day_view()
+        note = f"\n⚠️ تعذّر إرسال الخاص لـ: {', '.join(dm_failed[:5])}." if dm_failed else ""
         await interaction.response.edit_message(
-            embed=MjrmTheme.embed(
+            embed=MjrmConfig.embed(
                 f"☀️ النهار {self.cycle} — التصويت",
-                f"صوّت ضد المشتبه به (30 ثانية).{note}",
-                MjrmTheme.GOLD,
+                f"صوّت ضد المشتبه به من القائمة (30 ثانية).{note}",
+                MjrmConfig.GOLD,
             ),
             view=self,
         )
         self.message = interaction.message
         self._loop_task = asyncio.create_task(self._run_game_loop())
 
-    def _build_vote_buttons(self):
-        for p in self.players[:20]:
-            if p.id in self.alive:
-                btn = discord.ui.Button(label=p.display_name[:25], style=discord.ButtonStyle.secondary)
-                btn.callback = self._vote_cb(p.id)
-                self.add_item(btn)
+    @discord.ui.button(label="🛑 إنهاء", style=discord.ButtonStyle.danger)
+    async def end_by_host(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if interaction.user.id != self.host_id:
+            await interaction.response.send_message("فقط المنظم يمكنه إنهاء الفعالية.", ephemeral=True)
+            return
+        self.phase = "ended"
+        if self._loop_task and not self._loop_task.done():
+            self._loop_task.cancel()
+        await interaction.response.edit_message(
+            embed=MjrmConfig.embed("🛑 تم إنهاء المافيا", "أنهى المنظم المباراة.", MjrmConfig.DARK),
+            view=None,
+        )
+        self.stop()
 
-    def _vote_cb(self, target_id: int):
-        async def cb(interaction: discord.Interaction):
-            if self.phase != "day":
-                await interaction.response.send_message("التصويت غير متاح الآن.", ephemeral=True)
-                return
-            if interaction.user.id not in self.alive:
-                await interaction.response.send_message("أنت خارج اللعبة.", ephemeral=True)
-                return
-            self.votes[interaction.user.id] = target_id
-            await interaction.response.send_message("✅ تم تسجيل صوتك.", ephemeral=True)
+    def _rebuild_day_view(self):
+        self.clear_items()
+        alive_members = [p for p in self.players if p.id in self.alive]
+        if alive_members:
+            self.add_item(_MafiaVoteSelect(self, alive_members))
+        end_btn = discord.ui.Button(label="🛑 إنهاء", style=discord.ButtonStyle.danger)
+        end_btn.callback = self._end_cb
+        self.add_item(end_btn)
 
-        return cb
+    async def _end_cb(self, interaction: discord.Interaction):
+        if interaction.user.id != self.host_id:
+            await interaction.response.send_message("فقط المنظم يمكنه إنهاء الفعالية.", ephemeral=True)
+            return
+        self.phase = "ended"
+        if self._loop_task and not self._loop_task.done():
+            self._loop_task.cancel()
+        await interaction.response.edit_message(
+            embed=MjrmConfig.embed("🛑 تم إنهاء المافيا", "أنهى المنظم المباراة.", MjrmConfig.DARK),
+            view=None,
+        )
+        self.stop()
 
     async def _safe_edit(self, embed: discord.Embed, view: discord.ui.View | None):
         if not self.message:
@@ -328,24 +434,30 @@ class MafiaGameView(discord.ui.View):
                     winner_emb = self._resolve_day_and_night()
                     if self.phase == "ended":
                         await self._safe_edit(winner_emb, None)
+                        self.stop()
                         break
 
                     self.cycle += 1
                     if self.cycle > self.max_cycles:
                         self.phase = "ended"
                         await self._safe_edit(
-                            MjrmTheme.embed("🏁 انتهت المافيا", "وصلت اللعبة للحد الأقصى للجولات دون حسم.", MjrmTheme.DARK),
+                            MjrmConfig.embed("🏁 انتهت المافيا", f"وصلت اللعبة للحد الأقصى للجولات.\n\n{self._roles_summary()}", MjrmConfig.DARK),
                             None,
                         )
+                        self.stop()
                         break
 
                     self.votes.clear()
                     self.phase = "day"
-                    self.clear_items()
-                    self._build_vote_buttons()
+                    self._rebuild_day_view()
                     await self._safe_edit(winner_emb, self)
         except asyncio.CancelledError:
             pass
+
+    def _roles_summary(self) -> str:
+        role_ar = {"mafia": "🔪 مافيا", "doctor": "🩺 طبيب", "citizen": "👤 مواطن"}
+        lines = [f"• <@{uid}> — **{role_ar.get(role, role)}**" for uid, role in self.roles.items()]
+        return "**كشف الأدوار:**\n" + "\n".join(lines)
 
     def _resolve_day_and_night(self) -> discord.Embed:
         counts: dict[int, int] = {}
@@ -363,9 +475,11 @@ class MafiaGameView(discord.ui.View):
         if winner is not None:
             return winner
 
-        # الليل: الطبيب يحمي لاعباً عشوائياً من الأحياء، والمافيا تستهدف مواطناً
         doctors = [uid for uid in self.alive if self.roles[uid] == "doctor"]
-        protected = random.choice(list(self.alive)) if doctors else None
+        candidates = [uid for uid in self.alive if uid != self.last_protected] or list(self.alive)
+        protected = random.choice(candidates) if doctors else None
+        self.last_protected = protected
+
         town_targets = [uid for uid in self.alive if self.roles[uid] != "mafia"]
 
         night_txt = "🌙 لم تقع إصابة الليلة."
@@ -381,10 +495,10 @@ class MafiaGameView(discord.ui.View):
         if winner is not None:
             return winner
 
-        return MjrmTheme.embed(
+        return MjrmConfig.embed(
             f"☀️ النهار {self.cycle + 1} — التصويت",
-            f"{eliminated_txt}\n{night_txt}\n\nصوّت ضد المشتبه به (30 ثانية).",
-            MjrmTheme.GOLD,
+            f"{eliminated_txt}\n{night_txt}\n\nصوّت ضد المشتبه به من القائمة (30 ثانية).",
+            MjrmConfig.GOLD,
         )
 
     def _check_winner_embed(self, note: str) -> discord.Embed | None:
@@ -394,10 +508,18 @@ class MafiaGameView(discord.ui.View):
             self.phase = "ended"
             for uid in town_alive:
                 self.db.add_points(uid, 50, is_win=True)
-            return MjrmTheme.embed("🎉 فوز المواطنين!", f"{note}\n🪙 **+50** لكل ناجٍ.", MjrmTheme.SUCCESS)
+            return MjrmConfig.embed(
+                "🎉 فوز المواطنين!",
+                f"{note}\n🪙 **+50** لكل ناجٍ.\n\n{self._roles_summary()}",
+                MjrmConfig.SUCCESS,
+            )
         if len(mafia_alive) >= len(town_alive):
             self.phase = "ended"
             for uid in mafia_alive:
                 self.db.add_points(uid, 60, is_win=True)
-            return MjrmTheme.embed("🔪 سيطرة المافيا!", f"{note}\n🪙 **+60** للمافيا.", MjrmTheme.DANGER)
+            return MjrmConfig.embed(
+                "🔪 سيطرة المافيا!",
+                f"{note}\n🪙 **+60** للمافيا.\n\n{self._roles_summary()}",
+                MjrmConfig.DANGER,
+            )
         return None
