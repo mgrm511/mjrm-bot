@@ -201,8 +201,8 @@ async def help_cmd(interaction: discord.Interaction):
         value=(
             "`/ماراثون` — أسئلة متتالية جماعية حتى 12 جولة\n"
             "`/ايقاف` — إيقاف الماراثون أو الفعالية النشطة فوراً\n"
-            "`/اين` — تخمين الأماكن والمعالم بتلميحات (+45)\n"
-            "`/صورة` — تحدي صور ومعالم/ظواهر سريع (+40)\n"
+            "`/اين` — تخمين الأماكن والمعالم مستمر حتى `/ايقاف` (+45)\n"
+            "`/صورة` — تحدي صور ومعالم/ظواهر مستمر حتى `/ايقاف` (+40)\n"
             "`/تحدي` — تحدي ثنائي 1v1 برهان سري\n"
             "`/سباق` — سباق سرعة جماعي (+40)\n"
             "`/مافيا` — مافيا كاملة بالأدوار والتصويت"
@@ -437,23 +437,23 @@ async def stop_game_cmd(interaction: discord.Interaction):
         )
 
 
-@bot.tree.command(name="اين", description="لعبة تخمين الأماكن والمعالم بتلميحات متدرجة (+45)")
+@bot.tree.command(name="اين", description="تحدي تخمين الأماكن والمعالم مستمر حتى /ايقاف (+45)")
 async def where_is_cmd(interaction: discord.Interaction):
     if interaction.channel is None:
         return
     await interaction.response.send_message(
-        embed=MjrmTheme.embed("🗺️ جاري إعداد التحدي", "استعدوا للتلميح الأول!", MjrmTheme.SUCCESS),
+        embed=MjrmTheme.embed("🗺️ جاري إعداد التحدي", "استعدوا للتلميح الأول! أوقفها بـ `/ايقاف`.", MjrmTheme.SUCCESS),
         ephemeral=True,
     )
     await run_where_is_game(interaction.channel, bot, db)
 
 
-@bot.tree.command(name="صورة", description="تحدي صور ومعالم/ظواهر سريع للجماعة (+40)")
+@bot.tree.command(name="صورة", description="تحدي صور ومعالم/ظواهر مستمر حتى /ايقاف (+40)")
 async def photo_quiz_cmd(interaction: discord.Interaction):
     if interaction.channel is None:
         return
     await interaction.response.send_message(
-        embed=MjrmTheme.embed("🖼️ جاري إطلاق التحدي", "أسرع إجابة في الشات تفوز!", MjrmTheme.SUCCESS),
+        embed=MjrmTheme.embed("🖼️ جاري إطلاق التحدي", "أسرع إجابة في الشات تفوز! أوقفها بـ `/ايقاف`.", MjrmTheme.SUCCESS),
         ephemeral=True,
     )
     await run_photo_quiz(interaction.channel, bot, db)
