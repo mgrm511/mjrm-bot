@@ -8,17 +8,15 @@ from dotenv import load_dotenv
 
 from ai_engine import close_ai_session, generate_trivia_ai
 from arena_games import (
-    ACTIVE_CHANNELS,
     MARATHON_BANK,
     PHOTO_QUIZ_BANK,
-    STOP_REQUESTS,
     WHERE_IS_BANK,
     close_arena_session,
     run_photo_quiz,
     run_trivia_marathon,
     run_where_is_game,
-    stop_channel_game,
 )
+from arena_state import ACTIVE_CHANNELS, STOP_REQUESTS, stop_channel_game
 from config import MjrmConfig
 from database import Database
 from fibbage_game import run_fibbage_game
@@ -441,6 +439,7 @@ async def marathon_cmd(interaction: discord.Interaction, rounds: int = 8):
 
 
 @bot.tree.command(name="كذبة", description="لعبة Fibbage Pro (الكذبة المقنعة) الجماعية")
+@app_commands.checks.cooldown(1, 30.0)
 @app_commands.describe(rounds="عدد الجولات (2 إلى 10، الافتراضي 5)")
 async def fibbage_cmd(interaction: discord.Interaction, rounds: int = 5):
     channel = interaction.channel
