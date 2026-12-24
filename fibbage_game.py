@@ -4,11 +4,13 @@ import re
 from dataclasses import dataclass, field
 import discord
 from ai_engine import generate_trivia_ai
-from arena_games import ChannelGuard, STOP_REQUESTS, _STATE_LOCK, _is_stop_requested
+from arena_state import ChannelGuard, _is_stop_requested, clear_stop_request
 from config import MjrmConfig
 from database import Database
 
 MAX_DISCORD_BUTTONS = 25
+LIE_TIMEOUT_SEC = 35
+VOTE_TIMEOUT_SEC = 25
 
 FIBBAGE_BANK = [
     {
@@ -74,11 +76,23 @@ def _norm(text: str) -> str:
     return t
 
 
+async def _safe_ephemeral(interaction: discord.Interaction, text: str) -> None:
+    try:
+        if interaction.response.is_done():
+            await interaction.followup.send(text, ephemeral=True)
+        else:
+            await interaction.response.send_message(text, ephemeral=True)
+    except discord.HTTPException:
+        pass
+
+
 @dataclass
 class FibbageRoundState:
+    channel_id: int
     prompt: str
     truth: str
     category: str
+    closed: bool = False
     lies: dict[int, str] = field(default_factory=dict)
     votes: dict[int, str] = field(default_factory=dict)
     first_truth_voter: int | None = None
@@ -102,49 +116,62 @@ class LieModal(discord.ui.Modal, title="🎭 كذبتك المقنعة — MJRM 
         self.add_item(self.lie_input)
 
     async def on_submit(self, interaction: discord.Interaction):
+        if interaction.channel_id != self.state.channel_id or self.state.closed:
+            await _safe_ephemeral(interaction, "⏳ انتهى وقت إرسال الكذبات لهذه الجولة.")
+            return
+
         raw = " ".join(self.lie_input.value.strip().split())
         norm_lie = _norm(raw)
 
         if not norm_lie or norm_lie == _norm(self.state.truth):
-            await interaction.response.send_message(
+            await _safe_ephemeral(
+                interaction,
                 "⚠️ لا يمكنك استخدام الإجابة الحقيقية أو نصاً فارغاً ككذبة.",
-                ephemeral=True,
             )
             return
 
         async with self.state.lock:
+            if self.state.closed:
+                await _safe_ephemeral(interaction, "⏳ تم إغلاق باب الكذبات.")
+                return
             for uid, existing_lie in self.state.lies.items():
                 if uid != self.user_id and _norm(existing_lie) == norm_lie:
-                    await interaction.response.send_message(
+                    await _safe_ephemeral(
+                        interaction,
                         "⚠️ كذبة مطابقة موجودة بالفعل؛ جرّب صياغة أذكى.",
-                        ephemeral=True,
                     )
                     return
             was_update = self.user_id in self.state.lies
             self.state.lies[self.user_id] = raw
 
         tag = "تم تحديث كذبتك" if was_update else "تم قفل كذبتك سرّاً"
-        await interaction.response.send_message(
-            f"✅ {tag}: **`{raw}`**",
-            ephemeral=True,
-        )
+        await _safe_ephemeral(interaction, f"✅ {tag}: **`{raw}`**")
 
 
 class SubmitLieView(discord.ui.View):
-    def __init__(self, state: FibbageRoundState, timeout_sec: float = 35.0):
+    def __init__(self, state: FibbageRoundState, timeout_sec: float = LIE_TIMEOUT_SEC):
         super().__init__(timeout=timeout_sec)
         self.state = state
 
     @discord.ui.button(label="🎭 اكتب / عدّل كذبتك", style=discord.ButtonStyle.primary)
     async def submit_lie(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if interaction.user.bot or interaction.channel_id != self.state.channel_id:
+            await _safe_ephemeral(interaction, "⚠️ هذا الزر مخصص لروم اللعبة فقط.")
+            return
+        if self.state.closed:
+            await _safe_ephemeral(interaction, "⏳ انتهى وقت إرسال الكذبات.")
+            return
         existing = self.state.lies.get(interaction.user.id)
-        await interaction.response.send_modal(
-            LieModal(self.state, interaction.user.id, existing=existing)
-        )
+        try:
+            await interaction.response.send_modal(
+                LieModal(self.state, interaction.user.id, existing=existing)
+            )
+        except discord.HTTPException:
+            await _safe_ephemeral(interaction, "⚠️ تعذّر فتح نافذة الإدخال، أعد المحاولة.")
 
 
 class VoteFibbageView(discord.ui.View):
-    def __init__(self, state: FibbageRoundState, timeout_sec: float = 25.0):
+    def __init__(self, state: FibbageRoundState, timeout_sec: float = VOTE_TIMEOUT_SEC):
         super().__init__(timeout=timeout_sec)
         self.state = state
 
@@ -160,20 +187,21 @@ class VoteFibbageView(discord.ui.View):
     def _make_vote_cb(self, opt_id: str):
         async def cb(interaction: discord.Interaction):
             uid = interaction.user.id
+            if interaction.user.bot or interaction.channel_id != self.state.channel_id:
+                await _safe_ephemeral(interaction, "⚠️ التصويت متاح داخل روم اللعبة فقط.")
+                return
+
             async with self.state.lock:
+                if self.state.closed:
+                    await _safe_ephemeral(interaction, "⏳ انتهى وقت التصويت.")
+                    return
                 if uid in self.state.votes:
-                    await interaction.response.send_message(
-                        "ℹ️ تم تسجيل صوتك مسبقاً في هذه الجولة.",
-                        ephemeral=True,
-                    )
+                    await _safe_ephemeral(interaction, "ℹ️ تم تسجيل صوتك مسبقاً في هذه الجولة.")
                     return
 
                 for oid, _, liar_id in self.state.options:
                     if oid == opt_id and liar_id == uid:
-                        await interaction.response.send_message(
-                            "⛔ لا يمكنك التصويت لكذبتك الخاصة!",
-                            ephemeral=True,
-                        )
+                        await _safe_ephemeral(interaction, "⛔ لا يمكنك التصويت لكذبتك الخاصة!")
                         return
 
                 self.state.votes[uid] = opt_id
@@ -183,7 +211,7 @@ class VoteFibbageView(discord.ui.View):
                 if is_truth and self.state.first_truth_voter is None:
                     self.state.first_truth_voter = uid
 
-            await interaction.response.send_message("🗳️ تم تسجيل صوتك بنجاح!", ephemeral=True)
+            await _safe_ephemeral(interaction, "🗳️ تم تسجيل صوتك بنجاح!")
 
         return cb
 
@@ -197,21 +225,24 @@ async def _wait_with_stop(channel_id: int, seconds: int) -> bool:
 
 
 async def _build_round_question(use_ai: bool, used_prompts: set[str]) -> dict:
-    if use_ai and random.random() < 0.35:
+    if use_ai and random.random() < 0.25:
         try:
             ai_q = await generate_trivia_ai()
             if isinstance(ai_q, dict) and ai_q.get("q") and ai_q.get("options"):
+                q_text = str(ai_q["q"]).strip()
                 ans_idx = int(ai_q.get("answer", 0))
                 options = ai_q["options"]
-                if 0 <= ans_idx < len(options):
-                    prompt = f"{ai_q['q']} — الإجابة هي ___."
-                    if prompt not in used_prompts:
-                        used_prompts.add(prompt)
-                        return {
-                            "category": "🤖 ذكاء اصطناعي",
-                            "prompt": prompt,
-                            "answer": str(options[ans_idx]),
-                        }
+                if 0 <= ans_idx < len(options) and len(q_text) <= 180 and "___" not in q_text:
+                    answer = str(options[ans_idx]).strip()
+                    if 1 <= len(answer) <= 50:
+                        prompt = f"{q_text} — الإجابة الدقيقة هي ___."
+                        if prompt not in used_prompts:
+                            used_prompts.add(prompt)
+                            return {
+                                "category": "🤖 ذكاء اصطناعي",
+                                "prompt": prompt,
+                                "answer": answer,
+                            }
         except Exception:
             pass
 
@@ -222,6 +253,14 @@ async def _build_round_question(use_ai: bool, used_prompts: set[str]) -> dict:
     chosen = random.choice(available)
     used_prompts.add(chosen["prompt"])
     return chosen
+
+
+async def _clear_view(msg: discord.Message, view: discord.ui.View) -> None:
+    view.stop()
+    try:
+        await msg.edit(view=None)
+    except discord.HTTPException:
+        pass
 
 
 async def run_fibbage_game(
@@ -248,14 +287,15 @@ async def run_fibbage_game(
         deception_totals: dict[int, int] = {}
         used_prompts: set[str] = set()
         was_stopped = False
+        settled = False
 
         await channel.send(
             embed=MjrmConfig.embed(
                 "🎭 Fibbage Pro — الكذبة المقنعة",
                 (
-                    f"الجولات: **{rounds}** • وضع تنافسي عالمي\n"
-                    "1) اكتب أو عدّل كذبتك سرّاً (35s).\n"
-                    "2) صوّت على الحقيقة وسط الكذبات (25s).\n"
+                    f"الجولات: **{rounds}** • إصدار تنافسي\n"
+                    f"1) اكتب أو عدّل كذبتك سرّاً ({LIE_TIMEOUT_SEC}s).\n"
+                    f"2) صوّت على الحقيقة وسط الكذبات ({VOTE_TIMEOUT_SEC}s).\n"
                     "• حقيقة: **+30** (+5 للأسرع) • كل ضحية: **+20** • خداع 3+: **+15**.\n"
                     "• للإنهاء الفوري: `/ايقاف`"
                 ),
@@ -271,27 +311,26 @@ async def run_fibbage_game(
 
                 q = await _build_round_question(use_ai=use_ai, used_prompts=used_prompts)
                 state = FibbageRoundState(
+                    channel_id=ch_id,
                     prompt=q["prompt"],
                     truth=q["answer"],
                     category=q["category"],
                 )
 
-                lie_view = SubmitLieView(state, timeout_sec=35.0)
+                lie_view = SubmitLieView(state)
                 lie_msg = await channel.send(
                     embed=MjrmConfig.embed(
                         f"🎭 الجولة {idx}/{rounds} — {state.category}",
-                        f"**{state.prompt}**\n\nاضغط **«اكتب / عدّل كذبتك»** خلال **35 ثانية**.",
+                        f"**{state.prompt}**\n\nاضغط **«اكتب / عدّل كذبتك»** خلال **{LIE_TIMEOUT_SEC} ثانية**.",
                         MjrmConfig.GOLD,
                     ),
                     view=lie_view,
                 )
 
-                stopped_during_lies = await _wait_with_stop(ch_id, 35)
-                lie_view.stop()
-                try:
-                    await lie_msg.edit(view=None)
-                except discord.HTTPException:
-                    pass
+                stopped_during_lies = await _wait_with_stop(ch_id, LIE_TIMEOUT_SEC)
+                async with state.lock:
+                    state.closed = True
+                await _clear_view(lie_msg, lie_view)
 
                 if stopped_during_lies:
                     was_stopped = True
@@ -300,35 +339,33 @@ async def run_fibbage_game(
                 raw_options: list[tuple[str, int | None]] = [(state.truth, None)]
                 lies_items = list(state.lies.items())
                 random.shuffle(lies_items)
-                max_lies = MAX_DISCORD_BUTTONS - 1
-                for liar_id, lie_text in lies_items[:max_lies]:
+                for liar_id, lie_text in lies_items[: MAX_DISCORD_BUTTONS - 1]:
                     raw_options.append((lie_text, liar_id))
                 random.shuffle(raw_options)
 
                 state.options = [
-                    (f"fib_opt_{idx}_{i}", text, liar_id)
+                    (f"fib_{ch_id}_{idx}_{i}", text, liar_id)
                     for i, (text, liar_id) in enumerate(raw_options)
                 ]
+                state.closed = False
 
                 opts_preview = "\n".join(
                     f"`{i+1}.` {text}" for i, (_, text, _) in enumerate(state.options)
                 )
-                vote_view = VoteFibbageView(state, timeout_sec=25.0)
+                vote_view = VoteFibbageView(state)
                 vote_msg = await channel.send(
                     embed=MjrmConfig.embed(
                         f"🗳️ التصويت — الجولة {idx}/{rounds}",
-                        f"**{state.prompt}**\n\n{opts_preview}\n\nلديك **25 ثانية** للتصويت.",
+                        f"**{state.prompt}**\n\n{opts_preview}\n\nلديك **{VOTE_TIMEOUT_SEC} ثانية** للتصويت.",
                         MjrmConfig.PRIMARY,
                     ),
                     view=vote_view,
                 )
 
-                stopped_during_vote = await _wait_with_stop(ch_id, 25)
-                vote_view.stop()
-                try:
-                    await vote_msg.edit(view=None)
-                except discord.HTTPException:
-                    pass
+                stopped_during_vote = await _wait_with_stop(ch_id, VOTE_TIMEOUT_SEC)
+                async with state.lock:
+                    state.closed = True
+                await _clear_view(vote_msg, vote_view)
 
                 if stopped_during_vote:
                     was_stopped = True
@@ -366,6 +403,10 @@ async def run_fibbage_game(
                         MjrmConfig.SUCCESS,
                     )
                 )
+
+                if _is_stop_requested(ch_id):
+                    was_stopped = True
+                    break
                 await asyncio.sleep(2)
 
             if not scores:
@@ -377,10 +418,12 @@ async def run_fibbage_game(
                 ranked = sorted(scores.items(), key=lambda x: x[1], reverse=True)
                 medals = ["🥇", "🥈", "🥉"]
                 lines = []
-                for i, (uid, pts) in enumerate(ranked[:10]):
-                    db.add_points(uid, pts, is_win=(i == 0))
-                    badge = medals[i] if i < 3 else f"`#{i+1}`"
-                    lines.append(f"{badge} <@{uid}> — **{pts}** نقطة")
+                if not settled:
+                    settled = True
+                    for i, (uid, pts) in enumerate(ranked[:10]):
+                        db.add_points(uid, pts, is_win=(i == 0))
+                        badge = medals[i] if i < 3 else f"`#{i+1}`"
+                        lines.append(f"{badge} <@{uid}> — **{pts}** نقطة")
 
                 if deception_totals:
                     mvp_id, mvp_fooled = max(deception_totals.items(), key=lambda x: x[1])
@@ -395,5 +438,4 @@ async def run_fibbage_game(
                     embed=MjrmConfig.embed(heading, "\n".join(lines), MjrmConfig.SUCCESS)
                 )
         finally:
-            with _STATE_LOCK:
-                STOP_REQUESTS.discard(ch_id)
+            clear_stop_request(ch_id)
