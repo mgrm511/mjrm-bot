@@ -1,6 +1,7 @@
 import json
 import os
 import random
+import time
 import aiohttp
 
 FALLBACK_QUESTIONS = [
@@ -21,11 +22,39 @@ FALLBACK_QUESTIONS = [
     },
 ]
 
+_CACHE: list[tuple[float, dict]] = []
+_CACHE_TTL = 1800.0  # 30 دقيقة
+_SESSION: aiohttp.ClientSession | None = None
+
+
+async def _get_session() -> aiohttp.ClientSession:
+    global _SESSION
+    if _SESSION is None or _SESSION.closed:
+        _SESSION = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=8))
+    return _SESSION
+
+
+def _extract_text(data: dict) -> str | None:
+    candidates = data.get("candidates")
+    if not isinstance(candidates, list) or not candidates:
+        return None
+    content = candidates[0].get("content") if isinstance(candidates[0], dict) else None
+    parts = content.get("parts") if isinstance(content, dict) else None
+    if not isinstance(parts, list) or not parts:
+        return None
+    text = parts[0].get("text") if isinstance(parts[0], dict) else None
+    return text.strip() if isinstance(text, str) else None
+
 
 async def generate_trivia_ai() -> dict:
     api_key = os.getenv("GEMINI_API_KEY")
     if not api_key:
         return random.choice(FALLBACK_QUESTIONS)
+
+    now = time.time()
+    fresh = [q for ts, q in _CACHE if now - ts < _CACHE_TTL]
+    if fresh and random.random() < 0.25:
+        return random.choice(fresh)
 
     url = (
         "https://generativelanguage.googleapis.com/v1beta/models/"
@@ -38,12 +67,14 @@ async def generate_trivia_ai() -> dict:
     payload = {"contents": [{"parts": [{"text": prompt}]}]}
 
     try:
-        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=8)) as session:
-            async with session.post(url, json=payload) as resp:
-                if resp.status != 200:
-                    return random.choice(FALLBACK_QUESTIONS)
-                data = await resp.json()
-        text = data["candidates"][0]["content"]["parts"][0]["text"].strip()
+        session = await _get_session()
+        async with session.post(url, json=payload) as resp:
+            if resp.status != 200:
+                return random.choice(FALLBACK_QUESTIONS)
+            data = await resp.json()
+        text = _extract_text(data)
+        if not text:
+            return random.choice(FALLBACK_QUESTIONS)
         text = text.removeprefix("```json").removeprefix("```").removesuffix("```").strip()
         parsed = json.loads(text)
         if (
@@ -53,6 +84,9 @@ async def generate_trivia_ai() -> dict:
             and isinstance(parsed.get("answer"), int)
             and 0 <= parsed["answer"] < 4
         ):
+            _CACHE.append((now, parsed))
+            if len(_CACHE) > 50:
+                del _CACHE[:-50]
             return parsed
     except Exception:
         pass
