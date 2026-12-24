@@ -879,8 +879,7 @@ class MafiaGameView(BaseGameView):
         self.roles: dict[int, str] = {}
         self.phase = "night"
         self.round_num = 1
-        # بدء مؤقت الليل الأول (25 ثانية)
-        asyncio.create_task(self.start_phase_timer("night"))
+        self.channel = None  # سيتم تعيينه لاحقاً
         self.night_actions: dict[str, int] = {}
         self.day_votes: dict[int, str] = {}
         self.night_resolved = False
@@ -905,6 +904,23 @@ class MafiaGameView(BaseGameView):
             self.roles[pids[idx]] = "مواطن"
             idx += 1
 
+
+    async def begin_game(self, channel):
+        """بدء اللعبة بشكل صحيح وآمن"""
+        try:
+            self.channel = channel
+            asyncio.create_task(self.start_phase_timer("night"))
+            embed = mjrm_embed(
+                title="🌙 بدأت المافيا — الليلة الأولى!",
+                description="اكشف بطاقتك ونفذ مهمتك الليلية!\nالمرحلة تنتهي تلقائياً بعد **25 ثانية**.",
+                color=discord.Color.dark_blue(),
+            )
+            msg = await channel.send(embed=embed, view=self)
+            self.message = msg
+        except Exception as e:
+            logger.error(f"begin_game error: {e}")
+            if channel:
+                await channel.send("⚠️ تعذر بدء اللعبة، حاول مرة أخرى.")
 
     async def start_phase_timer(self, phase: str):
         """مؤقت تلقائي 25 ثانية لكل مرحلة"""
@@ -1119,14 +1135,10 @@ class MafiaLobbyView(BaseGameView):
             return
         self.started = True
         gv = MafiaGameView(self.host, self.players, self.channel_id, self.http_session)
-        gv.channel = interaction.channel
         register_game(self.channel_id, self.host.id, "المافيا", gv)
-        embed = mjrm_embed(
-            title="🌙 بدأت المافيا — الليلة الأولى!",
-            description="اكشف بطاقتك ونفذ مهمتك الليلية!",
-            color=discord.Color.dark_blue(),
-        )
-        await interaction.response.edit_message(embed=embed, view=gv)
+        await interaction.response.defer()
+        await gv.begin_game(interaction.channel)
+        await interaction.followup.send("✅ بدأت لعبة المافيا! المراحل تتقدم تلقائياً كل 25 ثانية.", ephemeral=True)
 
 
 # ===================== 7. الروليت الملكي =====================
@@ -2851,7 +2863,7 @@ async def games_cmd(interaction: discord.Interaction):
         embed.set_footer(text=f"رصيدك: {pts} نقطة • Mjrm Games")
         if interaction.guild and interaction.guild.icon:
             embed.set_thumbnail(url=interaction.guild.icon.url)
-        card = await create_mjrm_member_card(interaction.user, "Games Hub", "GAMES ARENA", f"{pts} POINTS  •  CHOOSE YOUR GAME", bot.http_session)
+        # card = await create_mjrm_member_card  # disabled for speed in some games(interaction.user, "Games Hub", "GAMES ARENA", f"{pts} POINTS  •  CHOOSE YOUR GAME", bot.http_session)
         embed.set_image(url="attachment://mjrm_member_card.png")
         view = GamesHubView(interaction.user, interaction.channel_id, bot.http_session)
         await interaction.followup.send(embed=embed, view=view, file=card)
@@ -2892,7 +2904,7 @@ async def endgame_cmd(interaction: discord.Interaction):
         description=f"تم إغلاق لعبة **{game_name}** بواسطة {interaction.user.mention}.",
         color=discord.Color.red(),
     )
-    card = await create_mjrm_member_card(interaction.user, "Game Control", "GAME CLOSED", game_name, bot.http_session, accent=(225,75,85))
+    # card = await create_mjrm_member_card  # disabled for speed in some games(interaction.user, "Game Control", "GAME CLOSED", game_name, bot.http_session, accent=(225,75,85))
     embed.set_image(url="attachment://mjrm_member_card.png")
     await interaction.response.send_message(embed=embed, file=card)
 
@@ -2902,7 +2914,7 @@ async def balance_cmd(interaction: discord.Interaction, member: discord.Member =
     target = member or interaction.user
     pts = load_scores().get(str(target.id), 0)
     level = get_level(pts)
-    card = await create_mjrm_member_card(target, "Player Profile", "YOUR BALANCE", f"{pts} POINTS  •  {level}", bot.http_session)
+    # card = await create_mjrm_member_card  # disabled for speed in some games(target, "Player Profile", "YOUR BALANCE", f"{pts} POINTS  •  {level}", bot.http_session)
     embed = mjrm_embed(title="💰 محفظة نقاط Mjrm", description=f"العضو: {target.mention}\nالرصيد الحالي: **{pts} نقطة**\nالمستوى: **{level}**", color=discord.Color.gold())
     embed.set_image(url="attachment://mjrm_member_card.png")
     await interaction.response.send_message(embed=embed, file=card)
@@ -2917,7 +2929,7 @@ async def top_cmd(interaction: discord.Interaction):
     top_players = sorted(scores.items(), key=lambda x: x[1], reverse=True)[:10]
     desc = "\n".join([f"**{idx}.** <@{uid}> — `{pts}` نقطة ({get_level(pts)})" for idx, (uid, pts) in enumerate(top_players, 1)])
     embed = mjrm_embed(title="🏆 لوحة أبطال Mjrm Games", description=desc, color=discord.Color.gold())
-    card = await create_mjrm_member_card(interaction.user, "Hall Of Fame", "TOP PLAYERS", "COMPETE  •  WIN  •  LEAD", bot.http_session)
+    # card = await create_mjrm_member_card  # disabled for speed in some games(interaction.user, "Hall Of Fame", "TOP PLAYERS", "COMPETE  •  WIN  •  LEAD", bot.http_session)
     embed.set_image(url="attachment://mjrm_member_card.png")
     await interaction.response.send_message(embed=embed, file=card)
 
@@ -2935,7 +2947,7 @@ async def help_cmd(interaction: discord.Interaction):
         ),
         color=discord.Color.blurple(),
     )
-    card = await create_mjrm_member_card(interaction.user, "Command Center", "MJRM GUIDE", "ALL COMMANDS  •  ONE EXPERIENCE", bot.http_session)
+    # card = await create_mjrm_member_card  # disabled for speed in some games(interaction.user, "Command Center", "MJRM GUIDE", "ALL COMMANDS  •  ONE EXPERIENCE", bot.http_session)
     embed.set_image(url="attachment://mjrm_member_card.png")
     await interaction.response.send_message(embed=embed, file=card)
 
