@@ -1,5 +1,6 @@
 import asyncio
 import random
+import aiohttp
 import discord
 from ai_engine import generate_trivia_ai
 from config import MjrmTheme
@@ -120,7 +121,7 @@ MARATHON_BANK = [
     {"category": "🧠 ألغاز", "q": "ما ناتج (9 × 9) − 11؟", "options": ["60", "70", "80", "90"], "answer": 1},
 ]
 
-# بنك الأماكن والمناطق (22 مكاناً مصوّراً مؤكداً — تُفلتر تلقائياً في /اين لمنع أي جولة بلا صورة)
+# بنك الأماكن والمناطق (22 مكاناً مصوّراً مؤكداً)
 WHERE_IS_BANK = [
     {"clues": ["تلميح 1: معلم صخري وردي منحوت في الجبال.", "تلميح 2: يقع في الأردن."], "answers": ["الاردن", "الأردن", "jordan", "البتراء"], "display": "البتراء — الأردن", "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/e/e5/Al_Khazneh_Petra_edit_2.jpg/960px-Al_Khazneh_Petra_edit_2.jpg"},
     {"clues": ["تلميح 1: قنوات مائية وقوارب جندول تاريخية.", "تلميح 2: يقع في إيطاليا."], "answers": ["البندقية", "فينيسيا", "venice", "إيطاليا", "ايطاليا"], "display": "البندقية — إيطاليا", "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/d/df/Santa_Maria_della_Salute_%282%29.jpg/960px-Santa_Maria_della_Salute_%282%29.jpg"},
@@ -146,7 +147,6 @@ WHERE_IS_BANK = [
     {"clues": ["تلميح 1: مدينة مغربية جبلية تُلقب بـ «المدينة الزرقاء».", "تلميح 2: تقع في شمال المغرب بجبال الريف."], "answers": ["شفشاون", "المغرب", "chefchaouen", "morocco"], "display": "شفشاون — المغرب", "image_url": "https://upload.wikimedia.org/wikipedia/commons/3/3b/Spanish_mosque_IMG_6179.jpg"},
 ]
 
-# قائمة الأماكن المصوّرة فعلاً في /اين
 WHERE_IS_PHOTO_BANK = [p for p in WHERE_IS_BANK if p.get("image_url")]
 
 # قائمة أعلام متنوعة (خالية تماماً من إسرائيل)
@@ -311,6 +311,17 @@ def _pick_non_repeating(bank: list[dict], used_ids: set[int], count: int) -> lis
     return [bank[i] for i in chosen_idx]
 
 
+async def _is_image_reachable(url: str) -> bool:
+    try:
+        timeout = aiohttp.ClientTimeout(total=4)
+        headers = {"User-Agent": "MjrmBot/1.0 (Discord)"}
+        async with aiohttp.ClientSession(timeout=timeout, headers=headers) as session:
+            async with session.head(url, allow_redirects=True) as resp:
+                return resp.status == 200
+    except Exception:
+        return False
+
+
 class MarathonRoundView(discord.ui.View):
     def __init__(self, question: dict, scores: dict[int, int]):
         super().__init__(timeout=16)
@@ -468,7 +479,15 @@ async def run_where_is_game(
                 break
 
             round_num += 1
-            item = _pick_non_repeating(bank, USED_WHERE_IDS, 1)[0]
+            item = None
+            for _ in range(5):
+                candidate = _pick_non_repeating(bank, USED_WHERE_IDS, 1)[0]
+                if candidate.get("image_url") and await _is_image_reachable(candidate["image_url"]):
+                    item = candidate
+                    break
+            if item is None:
+                item = _pick_non_repeating(bank, USED_WHERE_IDS, 1)[0]
+
             emb = MjrmTheme.embed(
                 f"🗺️ الجولة {round_num} — خمّن أين؟",
                 f"{item['clues'][0]}\n\nاكتب اسم المكان أو الدولة في الشات (25 ثانية • **+45**).",
@@ -526,7 +545,7 @@ async def run_where_is_game(
                 was_stopped = True
                 break
 
-            await asyncio.sleep(2)
+            await asyncio.sleep(4)
 
         if not scores:
             title = "🛑 تم إيقاف التحدي" if was_stopped else "🏁 انتهى التحدي"
