@@ -21,6 +21,7 @@ from arena_games import (
 )
 from config import MjrmConfig
 from database import Database
+from fibbage_game import run_fibbage_game
 from games import BombDefuseView, RPSView, TriviaView
 from multiplayer_games import (
     ACTIVE_DUEL_USERS,
@@ -218,6 +219,7 @@ async def help_cmd(interaction: discord.Interaction):
         name="👥 الألعاب الجماعية والفعاليات",
         value=(
             "`/ماراثون` — أسئلة متتالية جماعية حتى 12 جولة\n"
+            "`/كذبة` — Fibbage Pro الكذبة المقنعة (خداع وتصويت)\n"
             "`/ايقاف` — إيقاف الماراثون أو الفعالية النشطة فوراً\n"
             "`/اين` — تخمين الأماكن والمعالم مستمر حتى `/ايقاف` (+45)\n"
             "`/صورة` — تحدي صور ومعالم/ظواهر مستمر حتى `/ايقاف` (+40)\n"
@@ -436,6 +438,23 @@ async def marathon_cmd(interaction: discord.Interaction, rounds: int = 8):
     asyncio.create_task(
         run_trivia_marathon(channel, bot, db, rounds=rounds, include_ai=True)
     )
+
+
+@bot.tree.command(name="كذبة", description="لعبة Fibbage Pro (الكذبة المقنعة) الجماعية")
+@app_commands.describe(rounds="عدد الجولات (2 إلى 10، الافتراضي 5)")
+async def fibbage_cmd(interaction: discord.Interaction, rounds: int = 5):
+    channel = interaction.channel
+    if channel is None:
+        return
+    await interaction.response.send_message(
+        embed=MjrmConfig.embed(
+            "🎭 تم تجهيز Fibbage Pro",
+            "الجولة الأولى ستبدأ الآن! للإنهاء الفوري: `/ايقاف`.",
+            MjrmConfig.SUCCESS,
+        ),
+        ephemeral=True,
+    )
+    asyncio.create_task(run_fibbage_game(channel, bot, db, rounds=rounds, use_ai=True))
 
 
 @bot.tree.command(name="ايقاف", description="إيقاف الماراثون أو الفعالية الجماعية النشطة في الروم فوراً")
