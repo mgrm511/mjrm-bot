@@ -2836,7 +2836,7 @@ async def on_member_join(member: discord.Member):
             color=discord.Color.blurple(),
         )
         embed.set_image(url="attachment://mjrm_welcome.png")
-        await channel.send(content=member.mention, embed=embed, file=card)
+        await channel.send(content=member.mention, embed=embed)
     except Exception as e:
         print(f"⚠️ تعذر إرسال الترحيب للعضو {member.id}: {e}")
 
@@ -2870,10 +2870,8 @@ async def games_cmd(interaction: discord.Interaction):
         embed.set_footer(text=f"رصيدك: {pts} نقطة • Mjrm Games")
         if interaction.guild and interaction.guild.icon:
             embed.set_thumbnail(url=interaction.guild.icon.url)
-        # card = await create_mjrm_member_card  # disabled for speed in some games(interaction.user, "Games Hub", "GAMES ARENA", f"{pts} POINTS  •  CHOOSE YOUR GAME", bot.http_session)
-        embed.set_image(url="attachment://mjrm_member_card.png")
         view = GamesHubView(interaction.user, interaction.channel_id, bot.http_session)
-        await interaction.followup.send(embed=embed, view=view, file=card)
+        await interaction.followup.send(embed=embed, view=view)
     except Exception:
         logger.exception("فشل تنفيذ أمر /games للمستخدم %s", interaction.user.id)
         await interaction.followup.send(
@@ -2913,7 +2911,7 @@ async def endgame_cmd(interaction: discord.Interaction):
     )
     # card = await create_mjrm_member_card  # disabled for speed in some games(interaction.user, "Game Control", "GAME CLOSED", game_name, bot.http_session, accent=(225,75,85))
     embed.set_image(url="attachment://mjrm_member_card.png")
-    await interaction.response.send_message(embed=embed, file=card)
+    await interaction.response.send_message(embed=embed)
 
 
 @bot.tree.command(name="balance", description="عرض رصيد النقاط")
@@ -2924,7 +2922,7 @@ async def balance_cmd(interaction: discord.Interaction, member: discord.Member =
     # card = await create_mjrm_member_card  # disabled for speed in some games(target, "Player Profile", "YOUR BALANCE", f"{pts} POINTS  •  {level}", bot.http_session)
     embed = mjrm_embed(title="💰 محفظة نقاط Mjrm", description=f"العضو: {target.mention}\nالرصيد الحالي: **{pts} نقطة**\nالمستوى: **{level}**", color=discord.Color.gold())
     embed.set_image(url="attachment://mjrm_member_card.png")
-    await interaction.response.send_message(embed=embed, file=card)
+    await interaction.response.send_message(embed=embed)
 
 
 @bot.tree.command(name="top", description="عرض قائمة المتصدرين")
@@ -2938,7 +2936,7 @@ async def top_cmd(interaction: discord.Interaction):
     embed = mjrm_embed(title="🏆 لوحة أبطال Mjrm Games", description=desc, color=discord.Color.gold())
     # card = await create_mjrm_member_card  # disabled for speed in some games(interaction.user, "Hall Of Fame", "TOP PLAYERS", "COMPETE  •  WIN  •  LEAD", bot.http_session)
     embed.set_image(url="attachment://mjrm_member_card.png")
-    await interaction.response.send_message(embed=embed, file=card)
+    await interaction.response.send_message(embed=embed)
 
 
 @bot.tree.command(name="help", description="عرض دليل أوامر Mjrm Games")
@@ -2956,7 +2954,7 @@ async def help_cmd(interaction: discord.Interaction):
     )
     # card = await create_mjrm_member_card  # disabled for speed in some games(interaction.user, "Command Center", "MJRM GUIDE", "ALL COMMANDS  •  ONE EXPERIENCE", bot.http_session)
     embed.set_image(url="attachment://mjrm_member_card.png")
-    await interaction.response.send_message(embed=embed, file=card)
+    await interaction.response.send_message(embed=embed)
 
 
 def create_ping_card(latency_ms: int) -> discord.File:
@@ -3003,7 +3001,7 @@ async def ping_cmd(interaction: discord.Interaction):
     embed.set_image(url="attachment://mjrm_ping.png")
     embed.set_thumbnail(url=interaction.user.display_avatar.url)
     embed.set_footer(text="Mjrm Games • Live Gateway Latency")
-    await interaction.response.send_message(embed=embed, file=card)
+    await interaction.response.send_message(embed=embed)
 
 
 if __name__ == "__main__":
