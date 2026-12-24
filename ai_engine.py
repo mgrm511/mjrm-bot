@@ -5,33 +5,30 @@ import time
 import aiohttp
 
 FALLBACK_QUESTIONS = [
-    {
-        "q": "أي بروتوكول يُستخدم لتأمين تصفح الويب؟",
-        "options": ["FTP", "HTTPS", "SMTP", "Telnet"],
-        "answer": 1,
-    },
-    {
-        "q": "ما اسم أكبر صحراء حارة في العالم؟",
-        "options": ["جوبي", "الربع الخالي", "الصحراء الكبرى", "كالاهاري"],
-        "answer": 2,
-    },
-    {
-        "q": "في أي لعبة شهيرة يظهر شخصية Creeper؟",
-        "options": ["Roblox", "Minecraft", "Valorant", "Apex Legends"],
-        "answer": 1,
-    },
+    {"q": "أي بروتوكول يُستخدم لتأمين تصفح الويب؟", "options": ["FTP", "HTTPS", "SMTP", "Telnet"], "answer": 1},
+    {"q": "ما اسم أكبر صحراء حارة في العالم؟", "options": ["جوبي", "الربع الخالي", "الصحراء الكبرى", "كالاهاري"], "answer": 2},
+    {"q": "في أي لعبة شهيرة يظهر شخصية Creeper؟", "options": ["Roblox", "Minecraft", "Valorant", "Apex Legends"], "answer": 1},
+    {"q": "ما العنصر الكيميائي الذي رمزه Au؟", "options": ["الفضة", "الألمنيوم", "الذهب", "الأرجون"], "answer": 2},
+    {"q": "ما أسرع حيوان بري في العالم؟", "options": ["الأسد", "الفهد", "الغزال", "النمر"], "answer": 1},
 ]
 
 _CACHE: list[tuple[float, dict]] = []
-_CACHE_TTL = 1800.0  # 30 دقيقة
+_CACHE_TTL = 1800.0
 _SESSION: aiohttp.ClientSession | None = None
 
 
 async def _get_session() -> aiohttp.ClientSession:
     global _SESSION
     if _SESSION is None or _SESSION.closed:
-        _SESSION = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=8))
+        _SESSION = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=7))
     return _SESSION
+
+
+async def close_ai_session():
+    global _SESSION
+    if _SESSION is not None and not _SESSION.closed:
+        await _SESSION.close()
+        _SESSION = None
 
 
 def _extract_text(data: dict) -> str | None:
@@ -53,7 +50,7 @@ async def generate_trivia_ai() -> dict:
 
     now = time.time()
     fresh = [q for ts, q in _CACHE if now - ts < _CACHE_TTL]
-    if fresh and random.random() < 0.25:
+    if fresh and random.random() < 0.35:
         return random.choice(fresh)
 
     url = (
@@ -70,11 +67,11 @@ async def generate_trivia_ai() -> dict:
         session = await _get_session()
         async with session.post(url, json=payload) as resp:
             if resp.status != 200:
-                return random.choice(FALLBACK_QUESTIONS)
+                return random.choice(fresh or FALLBACK_QUESTIONS)
             data = await resp.json()
         text = _extract_text(data)
         if not text:
-            return random.choice(FALLBACK_QUESTIONS)
+            return random.choice(fresh or FALLBACK_QUESTIONS)
         text = text.removeprefix("```json").removeprefix("```").removesuffix("```").strip()
         parsed = json.loads(text)
         if (
@@ -85,10 +82,10 @@ async def generate_trivia_ai() -> dict:
             and 0 <= parsed["answer"] < 4
         ):
             _CACHE.append((now, parsed))
-            if len(_CACHE) > 50:
-                del _CACHE[:-50]
+            if len(_CACHE) > 75:
+                del _CACHE[:-75]
             return parsed
     except Exception:
         pass
 
-    return random.choice(FALLBACK_QUESTIONS)
+    return random.choice(fresh or FALLBACK_QUESTIONS)
