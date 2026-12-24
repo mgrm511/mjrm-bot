@@ -2874,6 +2874,7 @@ async def games_cmd(interaction: discord.Interaction):
             ),
             color=discord.Color.blurple(),
         )
+        embed.set_image(url="https://i.imgur.com/Gjax8CW.jpeg")
         embed.set_footer(text=f"رصيدك: {pts} نقطة • Mjrm Games")
         if interaction.guild and interaction.guild.icon:
             embed.set_thumbnail(url=interaction.guild.icon.url)
@@ -2928,6 +2929,7 @@ async def balance_cmd(interaction: discord.Interaction, member: discord.Member =
     level = get_level(pts)
     card = await create_mjrm_member_card(target, "Player Profile", "YOUR BALANCE", f"{pts} POINTS  •  {level}", bot.http_session)
     embed = mjrm_embed(title="💰 محفظة نقاط Mjrm", description=f"العضو: {target.mention}\nالرصيد الحالي: **{pts} نقطة**\nالمستوى: **{level}**", color=discord.Color.gold())
+    embed.set_image(url="https://i.imgur.com/SO9FNee.jpeg")
     embed.set_image(url="attachment://mjrm_member_card.png")
     await interaction.response.send_message(embed=embed, file=card)
 
@@ -2959,8 +2961,7 @@ async def help_cmd(interaction: discord.Interaction):
         ),
         color=discord.Color.blurple(),
     )
-    # card = await create_mjrm_member_card  # disabled for speed in some games(interaction.user, "Command Center", "MJRM GUIDE", "ALL COMMANDS  •  ONE EXPERIENCE", bot.http_session)
-    embed.set_image(url="attachment://mjrm_member_card.png")
+    embed.set_image(url="https://i.imgur.com/sRtOxnp.jpeg")
     await interaction.response.send_message(embed=embed)
 
 
