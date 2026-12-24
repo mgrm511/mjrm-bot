@@ -24,7 +24,7 @@ from games import BombDefuseView, RPSView, TriviaView
 from multiplayer_games import (
     ACTIVE_DUEL_USERS,
     DuelInviteView,
-    MafiaGameView,
+    run_mafia_pro,
     run_speed_race,
 )
 from welcome_card import create_welcome_card
@@ -223,7 +223,7 @@ async def help_cmd(interaction: discord.Interaction):
             "`/صورة` — تحدي صور ومعالم/ظواهر مستمر حتى `/ايقاف` (+40)\n"
             "`/تحدي` — تحدي ثنائي 1v1 برهان سري\n"
             "`/سباق` — سباق سرعة جماعي (+40)\n"
-            "`/مافيا` — مافيا كاملة بالأدوار والتصويت"
+            "`/مافيا` — بطولة Mafia Pro (مافيا، محقق، دكتور، مواطن + صور)"
         ),
         inline=False,
     )
@@ -581,11 +581,16 @@ async def speed_race_cmd(interaction: discord.Interaction):
     asyncio.create_task(run_speed_race(channel, bot, db))
 
 
-@bot.tree.command(name="مافيا", description="فتح لوبي لعبة مافيا جماعية كاملة")
+@bot.tree.command(name="مافيا", description="بطولة Mafia Pro العالمية (4 أدوار + بطاقات صور MJRM)")
 async def mafia_cmd(interaction: discord.Interaction):
-    view = MafiaGameView(interaction.user.id, db)
-    await interaction.response.send_message(embed=view.lobby_embed(), view=view)
-    view.message = await interaction.original_response()
+    channel = interaction.channel
+    if not isinstance(channel, discord.TextChannel):
+        return
+    await interaction.response.send_message(
+        embed=MjrmConfig.embed("🕵️‍♂️ تم فتح لوبي Mafia Pro", "انضموا الآن!", MjrmConfig.SUCCESS),
+        ephemeral=True,
+    )
+    asyncio.create_task(run_mafia_pro(channel, interaction.user.id, db))
 
 
 @bot.tree.command(name="رصيدي", description="عرض بطاقتك الكاملة ونقاطك في بوت Mjrm")
