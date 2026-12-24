@@ -1,23 +1,48 @@
 import asyncio
 import random
+import re
 import aiohttp
 import discord
 from ai_engine import generate_trivia_ai
-from config import MjrmTheme
+from config import MjrmConfig
 from database import Database
 
-# قفل القنوات لمنع تداخل لعبتين جماعيتين في نفس الروم
 ACTIVE_CHANNELS: set[int] = set()
-
-# طلبات الإيقاف لكل قناة
 STOP_REQUESTS: set[int] = set()
 
-# تتبع الأسئلة المستخدمة لمنع التكرار السريع
 USED_MARATHON_IDS: set[int] = set()
 USED_WHERE_IDS: set[int] = set()
 USED_PHOTO_IDS: set[int] = set()
 
-# بنك الماراثون (100 سؤال)
+_HTTP_SESSION: aiohttp.ClientSession | None = None
+
+
+async def _get_http_session() -> aiohttp.ClientSession:
+    global _HTTP_SESSION
+    if _HTTP_SESSION is None or _HTTP_SESSION.closed:
+        _HTTP_SESSION = aiohttp.ClientSession(
+            timeout=aiohttp.ClientTimeout(total=4),
+            headers={"User-Agent": "MjrmBot/2.0 (Discord)"},
+        )
+    return _HTTP_SESSION
+
+
+async def close_arena_session():
+    global _HTTP_SESSION
+    if _HTTP_SESSION is not None and not _HTTP_SESSION.closed:
+        await _HTTP_SESSION.close()
+        _HTTP_SESSION = None
+
+
+def _normalize_ar(text: str) -> str:
+    t = text.strip().lower()
+    t = re.sub(r"[إأآا]", "ا", t)
+    t = re.sub(r"ى", "ي", t)
+    t = re.sub(r"ة", "ه", t)
+    t = re.sub(r"\s+", " ", t)
+    return t
+
+
 MARATHON_BANK = [
     {"category": "🌍 جغرافيا", "q": "ما هي الدولة التي تمتلك أكبر عدد من الجزر في العالم؟", "options": ["إندونيسيا", "السويد", "الفلبين", "اليابان"], "answer": 1},
     {"category": "🌍 جغرافيا", "q": "ما هو أطول نهر في قارة أفريقيا؟", "options": ["الكونغو", "النيجر", "النيل", "زامبيزي"], "answer": 2},
@@ -121,35 +146,33 @@ MARATHON_BANK = [
     {"category": "🧠 ألغاز", "q": "ما ناتج (9 × 9) − 11؟", "options": ["60", "70", "80", "90"], "answer": 1},
 ]
 
-# بنك الأماكن والمناطق (22 مكاناً مصوّراً مؤكداً — تلميح واحد فقط)
 WHERE_IS_BANK = [
-    {"clues": ["تلميح: معلم صخري وردي منحوت في الجبال."], "answers": ["الاردن", "الأردن", "jordan", "البتراء"], "display": "البتراء — الأردن", "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/e/e5/Al_Khazneh_Petra_edit_2.jpg/960px-Al_Khazneh_Petra_edit_2.jpg"},
-    {"clues": ["تلميح: قنوات مائية وقوارب جندول تاريخية."], "answers": ["البندقية", "فينيسيا", "venice", "إيطاليا", "ايطاليا"], "display": "البندقية — إيطاليا", "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/d/df/Santa_Maria_della_Salute_%282%29.jpg/960px-Santa_Maria_della_Salute_%282%29.jpg"},
-    {"clues": ["تلميح: برج حديدي شهير في عاصمة النور."], "answers": ["برج ايفل", "برج إيفل", "ايفل", "eiffel", "فرنسا", "باريس"], "display": "برج إيفل — فرنسا", "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/8/85/Tour_Eiffel_Wikimedia_Commons_%28cropped%29.jpg/800px-Tour_Eiffel_Wikimedia_Commons_%28cropped%29.jpg"},
-    {"clues": ["تلميح: بوابات توري حمراء متتالية."], "answers": ["كيوتو", "kyoto", "اليابان", "japan"], "display": "كيوتو — اليابان", "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/e/e0/Fushimi_Inari_Taisha_Torii_gates.jpg/960px-Fushimi_Inari_Taisha_Torii_gates.jpg"},
-    {"clues": ["تلميح: مدرج روماني قديم للمصارعات."], "answers": ["الكولوسيوم", "colosseum", "روما", "إيطاليا", "ايطاليا"], "display": "الكولوسيوم — إيطاليا", "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/d/de/Colosseo_2020.jpg/960px-Colosseo_2020.jpg"},
-    {"clues": ["تلميح: مدينة أثرية فوق جبال الأنديز."], "answers": ["ماتشو بيتشو", "machu picchu", "البيرو", "بيرو", "peru"], "display": "ماتشو بيتشو — بيرو", "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/e/eb/Machu_Picchu%2C_Peru.jpg/960px-Machu_Picchu%2C_Peru.jpg"},
-    {"clues": ["تلميح: جسر معلق برتقالي على مضيق بحري."], "answers": ["جولدن جيت", "golden gate", "سان فرانسيسكو", "امريكا", "أمريكا", "usa"], "display": "جسر البوابة الذهبية — الولايات المتحدة", "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/0/0c/GoldenGateBridge-001.jpg/960px-GoldenGateBridge-001.jpg"},
-    {"clues": ["تلميح: أعلى قمة جبلية على وجه الأرض."], "answers": ["ايفرست", "إيفرست", "everest", "نيبال", "الصين"], "display": "قمة إيفرست — نيبال/الصين", "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/d/d1/Mount_Everest_as_seen_from_Drukair2_PLW_edit.jpg/960px-Mount_Everest_as_seen_from_Drukair2_PLW_edit.jpg"},
-    {"clues": ["تلميح: مجمع تاريخي إسلامي بقصر الحمراء."], "answers": ["غرناطة", "granada", "اسبانيا", "إسبانيا", "spain"], "display": "قصر الحمراء — إسبانيا", "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/d/de/Dawn_Charles_V_Palace_Alhambra_Granada_Andalusia_Spain.jpg/960px-Dawn_Charles_V_Palace_Alhambra_Granada_Andalusia_Spain.jpg"},
-    {"clues": ["تلميح: شلالات مائية ضخمة على الحدود."], "answers": ["نياجارا", "نياغارا", "niagara", "كندا", "canada"], "display": "شلالات نياغارا — كندا/أمريكا", "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/3Falls_Niagara.jpg/960px-3Falls_Niagara.jpg"},
-    {"clues": ["تلميح: برج رخامي مائل شهير."], "answers": ["بيزا", "برج بيزا", "pisa", "إيطاليا", "ايطاليا"], "display": "برج بيزا المائل — إيطاليا", "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/6/66/The_Leaning_Tower_of_Pisa_SB.jpeg/800px-The_Leaning_Tower_of_Pisa_SB.jpeg"},
-    {"clues": ["تلميح: ضريح رخامي أبيض يتغير لونه مع الضوء."], "answers": ["تاج محل", "taj mahal", "الهند", "india"], "display": "تاج محل — الهند", "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/d/da/Taj-Mahal.jpg/960px-Taj-Mahal.jpg"},
-    {"clues": ["تلميح: تمثال ضخم يرفع شعلة في ميناء."], "answers": ["تمثال الحرية", "statue of liberty", "نيويورك", "امريكا", "أمريكا", "usa"], "display": "تمثال الحرية — الولايات المتحدة", "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/a/a1/Statue_of_Liberty_7.jpg/800px-Statue_of_Liberty_7.jpg"},
-    {"clues": ["تلميح: أطول ناطحة سحاب في العالم."], "answers": ["برج خليفة", "burj khalifa", "دبي", "الامارات", "الإمارات", "uae"], "display": "برج خليفة — الإمارات", "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/9/93/Burj_Khalifa.jpg/600px-Burj_Khalifa.jpg"},
-    {"clues": ["تلميح: مبنى بأشرعة بيضاء على الميناء."], "answers": ["سيدني", "اوبرا سيدني", "أوبرا سيدني", "sydney", "استراليا", "أستراليا", "australia"], "display": "أوبرا سيدني — أستراليا", "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/4/40/Sydney_Opera_House_Sails.jpg/960px-Sydney_Opera_House_Sails.jpg"},
-    {"clues": ["تلميح: برج ساعة شهير بقصر البرلمان."], "answers": ["بيغ بن", "بغ بن", "big ben", "لندن", "بريطانيا", "uk"], "display": "بيغ بن — المملكة المتحدة", "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/9/93/Clock_Tower_-_Palace_of_Westminster%2C_London_-_May_2007.jpg/640px-Clock_Tower_-_Palace_of_Westminster%2C_London_-_May_2007.jpg"},
-    {"clues": ["تلميح: سور دفاعي تاريخي طويل جداً."], "answers": ["سور الصين", "سور الصين العظيم", "الصين", "great wall", "china"], "display": "سور الصين العظيم — الصين", "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/2/23/The_Great_Wall_of_China_at_Jinshanling-edit.jpg/960px-The_Great_Wall_of_China_at_Jinshanling-edit.jpg"},
-    {"clues": ["تلميح: أهرامات فرعونية قديمة."], "answers": ["مصر", "الاهرامات", "الأهرامات", "الجيزة", "egypt"], "display": "أهرامات الجيزة — مصر", "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/a/af/All_Gizah_Pyramids.jpg/960px-All_Gizah_Pyramids.jpg"},
-    {"clues": ["تلميح: منازل بيضاء وقباب زرقاء على البحر."], "answers": ["سانتوريني", "santorini", "اليونان", "greece"], "display": "سانتوريني — اليونان", "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/8/82/Oia%2C_Santorini_HDR_sunset.jpg/960px-Oia%2C_Santorini_HDR_sunset.jpg"},
-    {"clues": ["تلميح: صرح تاريخي بقبة ضخمة."], "answers": ["ايا صوفيا", "آيا صوفيا", "تركيا", "اسطنبول", "إسطنبول", "turkey"], "display": "آيا صوفيا — تركيا", "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/2/22/Hagia_Sophia_Mars_2013.jpg/960px-Hagia_Sophia_Mars_2013.jpg"},
-    {"clues": ["تلميح: حي تاريخي عريق بالطين والعمارة النجدية."], "answers": ["الدرعية", "الطريف", "الرياض", "السعودية"], "display": "الدرعية التاريخية — السعودية", "image_url": "https://upload.wikimedia.org/wikipedia/commons/f/fb/Diriyyah2.JPG"},
-    {"clues": ["تلميح: مدينة جبلية تُلقب بـ «المدينة الزرقاء»."], "answers": ["شفشاون", "المغرب", "chefchaouen", "morocco"], "display": "شفشاون — المغرب", "image_url": "https://upload.wikimedia.org/wikipedia/commons/3/3b/Spanish_mosque_IMG_6179.jpg"},
+    {"clues": ["تلميح: معلم صخري وردي منحوت في الجبال."], "answers": ["الاردن", "الأردن", "jordan", "البتراء"], "display": "البتراء — الأردن", "image_url": "[https://upload.wikimedia.org/wikipedia/commons/thumb/e/e5/Al_Khazneh_Petra_edit_2.jpg/960px-Al_Khazneh_Petra_edit_2.jpg](https://upload.wikimedia.org/wikipedia/commons/thumb/e/e5/Al_Khazneh_Petra_edit_2.jpg/960px-Al_Khazneh_Petra_edit_2.jpg)"},
+    {"clues": ["تلميح: قنوات مائية وقوارب جندول تاريخية."], "answers": ["البندقية", "فينيسيا", "venice", "إيطاليا", "ايطاليا"], "display": "البندقية — إيطاليا", "image_url": "[https://upload.wikimedia.org/wikipedia/commons/thumb/d/df/Santa_Maria_della_Salute_%282%29.jpg/960px-Santa_Maria_della_Salute_%282%29.jpg](https://upload.wikimedia.org/wikipedia/commons/thumb/d/df/Santa_Maria_della_Salute_%282%29.jpg/960px-Santa_Maria_della_Salute_%282%29.jpg)"},
+    {"clues": ["تلميح: برج حديدي شهير في عاصمة النور."], "answers": ["برج ايفل", "برج إيفل", "ايفل", "eiffel", "فرنسا", "باريس"], "display": "برج إيفل — فرنسا", "image_url": "[https://upload.wikimedia.org/wikipedia/commons/thumb/8/85/Tour_Eiffel_Wikimedia_Commons_%28cropped%29.jpg/800px-Tour_Eiffel_Wikimedia_Commons_%28cropped%29.jpg](https://upload.wikimedia.org/wikipedia/commons/thumb/8/85/Tour_Eiffel_Wikimedia_Commons_%28cropped%29.jpg/800px-Tour_Eiffel_Wikimedia_Commons_%28cropped%29.jpg)"},
+    {"clues": ["تلميح: بوابات توري حمراء متتالية."], "answers": ["كيوتو", "kyoto", "اليابان", "japan"], "display": "كيوتو — اليابان", "image_url": "[https://upload.wikimedia.org/wikipedia/commons/thumb/e/e0/Fushimi_Inari_Taisha_Torii_gates.jpg/960px-Fushimi_Inari_Taisha_Torii_gates.jpg](https://upload.wikimedia.org/wikipedia/commons/thumb/e/e0/Fushimi_Inari_Taisha_Torii_gates.jpg/960px-Fushimi_Inari_Taisha_Torii_gates.jpg)"},
+    {"clues": ["تلميح: مدرج روماني قديم للمصارعات."], "answers": ["الكولوسيوم", "colosseum", "روما", "إيطاليا", "ايطاليا"], "display": "الكولوسيوم — إيطاليا", "image_url": "[https://upload.wikimedia.org/wikipedia/commons/thumb/d/de/Colosseo_2020.jpg/960px-Colosseo_2020.jpg](https://upload.wikimedia.org/wikipedia/commons/thumb/d/de/Colosseo_2020.jpg/960px-Colosseo_2020.jpg)"},
+    {"clues": ["تلميح: مدينة أثرية فوق جبال الأنديز."], "answers": ["ماتشو بيتشو", "machu picchu", "البيرو", "بيرو", "peru"], "display": "ماتشو بيتشو — بيرو", "image_url": "[https://upload.wikimedia.org/wikipedia/commons/thumb/e/eb/Machu_Picchu%2C_Peru.jpg/960px-Machu_Picchu%2C_Peru.jpg](https://upload.wikimedia.org/wikipedia/commons/thumb/e/eb/Machu_Picchu%2C_Peru.jpg/960px-Machu_Picchu%2C_Peru.jpg)"},
+    {"clues": ["تلميح: جسر معلق برتقالي على مضيق بحري."], "answers": ["جولدن جيت", "golden gate", "سان فرانسيسكو", "امريكا", "أمريكا", "usa"], "display": "جسر البوابة الذهبية — الولايات المتحدة", "image_url": "[https://upload.wikimedia.org/wikipedia/commons/thumb/0/0c/GoldenGateBridge-001.jpg/960px-GoldenGateBridge-001.jpg](https://upload.wikimedia.org/wikipedia/commons/thumb/0/0c/GoldenGateBridge-001.jpg/960px-GoldenGateBridge-001.jpg)"},
+    {"clues": ["تلميح: أعلى قمة جبلية على وجه الأرض."], "answers": ["ايفرست", "إيفرست", "everest", "نيبال", "الصين"], "display": "قمة إيفرست — نيبال/الصين", "image_url": "[https://upload.wikimedia.org/wikipedia/commons/thumb/d/d1/Mount_Everest_as_seen_from_Drukair2_PLW_edit.jpg/960px-Mount_Everest_as_seen_from_Drukair2_PLW_edit.jpg](https://upload.wikimedia.org/wikipedia/commons/thumb/d/d1/Mount_Everest_as_seen_from_Drukair2_PLW_edit.jpg/960px-Mount_Everest_as_seen_from_Drukair2_PLW_edit.jpg)"},
+    {"clues": ["تلميح: مجمع تاريخي إسلامي بقصر الحمراء."], "answers": ["غرناطة", "granada", "اسبانيا", "إسبانيا", "spain"], "display": "قصر الحمراء — إسبانيا", "image_url": "[https://upload.wikimedia.org/wikipedia/commons/thumb/d/de/Dawn_Charles_V_Palace_Alhambra_Granada_Andalusia_Spain.jpg/960px-Dawn_Charles_V_Palace_Alhambra_Granada_Andalusia_Spain.jpg](https://upload.wikimedia.org/wikipedia/commons/thumb/d/de/Dawn_Charles_V_Palace_Alhambra_Granada_Andalusia_Spain.jpg/960px-Dawn_Charles_V_Palace_Alhambra_Granada_Andalusia_Spain.jpg)"},
+    {"clues": ["تلميح: شلالات مائية ضخمة على الحدود."], "answers": ["نياجارا", "نياغارا", "niagara", "كندا", "canada"], "display": "شلالات نياغارا — كندا/أمريكا", "image_url": "[https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/3Falls_Niagara.jpg/960px-3Falls_Niagara.jpg](https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/3Falls_Niagara.jpg/960px-3Falls_Niagara.jpg)"},
+    {"clues": ["تلميح: برج رخامي مائل شهير."], "answers": ["بيزا", "برج بيزا", "pisa", "إيطاليا", "ايطاليا"], "display": "برج بيزا المائل — إيطاليا", "image_url": "[https://upload.wikimedia.org/wikipedia/commons/thumb/6/66/The_Leaning_Tower_of_Pisa_SB.jpeg/800px-The_Leaning_Tower_of_Pisa_SB.jpeg](https://upload.wikimedia.org/wikipedia/commons/thumb/6/66/The_Leaning_Tower_of_Pisa_SB.jpeg/800px-The_Leaning_Tower_of_Pisa_SB.jpeg)"},
+    {"clues": ["تلميح: ضريح رخامي أبيض يتغير لونه مع الضوء."], "answers": ["تاج محل", "taj mahal", "الهند", "india"], "display": "تاج محل — الهند", "image_url": "[https://upload.wikimedia.org/wikipedia/commons/thumb/d/da/Taj-Mahal.jpg/960px-Taj-Mahal.jpg](https://upload.wikimedia.org/wikipedia/commons/thumb/d/da/Taj-Mahal.jpg/960px-Taj-Mahal.jpg)"},
+    {"clues": ["تلميح: تمثال ضخم يرفع شعلة في ميناء."], "answers": ["تمثال الحرية", "statue of liberty", "نيويورك", "امريكا", "أمريكا", "usa"], "display": "تمثال الحرية — الولايات المتحدة", "image_url": "[https://upload.wikimedia.org/wikipedia/commons/thumb/a/a1/Statue_of_Liberty_7.jpg/800px-Statue_of_Liberty_7.jpg](https://upload.wikimedia.org/wikipedia/commons/thumb/a/a1/Statue_of_Liberty_7.jpg/800px-Statue_of_Liberty_7.jpg)"},
+    {"clues": ["تلميح: أطول ناطحة سحاب في العالم."], "answers": ["برج خليفة", "burj khalifa", "دبي", "الامارات", "الإمارات", "uae"], "display": "برج خليفة — الإمارات", "image_url": "[https://upload.wikimedia.org/wikipedia/commons/thumb/9/93/Burj_Khalifa.jpg/600px-Burj_Khalifa.jpg](https://upload.wikimedia.org/wikipedia/commons/thumb/9/93/Burj_Khalifa.jpg/600px-Burj_Khalifa.jpg)"},
+    {"clues": ["تلميح: مبنى بأشرعة بيضاء على الميناء."], "answers": ["سيدني", "اوبرا سيدني", "أوبرا سيدني", "sydney", "استراليا", "أستراليا", "australia"], "display": "أوبرا سيدني — أستراليا", "image_url": "[https://upload.wikimedia.org/wikipedia/commons/thumb/4/40/Sydney_Opera_House_Sails.jpg/960px-Sydney_Opera_House_Sails.jpg](https://upload.wikimedia.org/wikipedia/commons/thumb/4/40/Sydney_Opera_House_Sails.jpg/960px-Sydney_Opera_House_Sails.jpg)"},
+    {"clues": ["تلميح: برج ساعة شهير بقصر البرلمان."], "answers": ["بيغ بن", "بغ بن", "big ben", "لندن", "بريطانيا", "uk"], "display": "بيغ بن — المملكة المتحدة", "image_url": "[https://upload.wikimedia.org/wikipedia/commons/thumb/9/93/Clock_Tower_-_Palace_of_Westminster%2C_London_-_May_2007.jpg/640px-Clock_Tower_-_Palace_of_Westminster%2C_London_-_May_2007.jpg](https://upload.wikimedia.org/wikipedia/commons/thumb/9/93/Clock_Tower_-_Palace_of_Westminster%2C_London_-_May_2007.jpg/640px-Clock_Tower_-_Palace_of_Westminster%2C_London_-_May_2007.jpg)"},
+    {"clues": ["تلميح: سور دفاعي تاريخي طويل جداً."], "answers": ["سور الصين", "سور الصين العظيم", "الصين", "great wall", "china"], "display": "سور الصين العظيم — الصين", "image_url": "[https://upload.wikimedia.org/wikipedia/commons/thumb/2/23/The_Great_Wall_of_China_at_Jinshanling-edit.jpg/960px-The_Great_Wall_of_China_at_Jinshanling-edit.jpg](https://upload.wikimedia.org/wikipedia/commons/thumb/2/23/The_Great_Wall_of_China_at_Jinshanling-edit.jpg/960px-The_Great_Wall_of_China_at_Jinshanling-edit.jpg)"},
+    {"clues": ["تلميح: أهرامات فرعونية قديمة."], "answers": ["مصر", "الاهرامات", "الأهرامات", "الجيزة", "egypt"], "display": "أهرامات الجيزة — مصر", "image_url": "[https://upload.wikimedia.org/wikipedia/commons/thumb/a/af/All_Gizah_Pyramids.jpg/960px-All_Gizah_Pyramids.jpg](https://upload.wikimedia.org/wikipedia/commons/thumb/a/af/All_Gizah_Pyramids.jpg/960px-All_Gizah_Pyramids.jpg)"},
+    {"clues": ["تلميح: منازل بيضاء وقباب زرقاء على البحر."], "answers": ["سانتوريني", "santorini", "اليونان", "greece"], "display": "سانتوريني — اليونان", "image_url": "[https://upload.wikimedia.org/wikipedia/commons/thumb/8/82/Oia%2C_Santorini_HDR_sunset.jpg/960px-Oia%2C_Santorini_HDR_sunset.jpg](https://upload.wikimedia.org/wikipedia/commons/thumb/8/82/Oia%2C_Santorini_HDR_sunset.jpg/960px-Oia%2C_Santorini_HDR_sunset.jpg)"},
+    {"clues": ["تلميح: صرح تاريخي بقبة ضخمة."], "answers": ["ايا صوفيا", "آيا صوفيا", "تركيا", "اسطنبول", "إسطنبول", "turkey"], "display": "آيا صوفيا — تركيا", "image_url": "[https://upload.wikimedia.org/wikipedia/commons/thumb/2/22/Hagia_Sophia_Mars_2013.jpg/960px-Hagia_Sophia_Mars_2013.jpg](https://upload.wikimedia.org/wikipedia/commons/thumb/2/22/Hagia_Sophia_Mars_2013.jpg/960px-Hagia_Sophia_Mars_2013.jpg)"},
+    {"clues": ["تلميح: حي تاريخي عريق بالطين والعمارة النجدية."], "answers": ["الدرعية", "الطريف", "الرياض", "السعودية"], "display": "الدرعية التاريخية — السعودية", "image_url": "[https://upload.wikimedia.org/wikipedia/commons/f/fb/Diriyyah2.JPG](https://upload.wikimedia.org/wikipedia/commons/f/fb/Diriyyah2.JPG)"},
+    {"clues": ["تلميح: مدينة جبلية تُلقب بـ «المدينة الزرقاء»."], "answers": ["شفشاون", "المغرب", "chefchaouen", "morocco"], "display": "شفشاون — المغرب", "image_url": "[https://upload.wikimedia.org/wikipedia/commons/3/3b/Spanish_mosque_IMG_6179.jpg](https://upload.wikimedia.org/wikipedia/commons/3/3b/Spanish_mosque_IMG_6179.jpg)"},
 ]
 
 WHERE_IS_PHOTO_BANK = [p for p in WHERE_IS_BANK if p.get("image_url")]
 
-# قائمة أعلام متنوعة (خالية تماماً من إسرائيل)
 _FLAGS_DATA = [
     ("sa", "السعودية", ["السعودية", "المملكة العربية السعودية", "saudi"]),
     ("ae", "الإمارات", ["الامارات", "الإمارات", "uae"]),
@@ -240,7 +263,6 @@ _FLAGS_DATA = [
     ("au", "أستراليا", ["استراليا", "أستراليا", "australia"]),
 ]
 
-# بنك الصور والتخمين (100 عنصر: أماكن عامة مصورة + ظواهر/فضاء + أعلام)
 _PLACES_FOR_PHOTO: list[dict] = [
     {
         "title": "🏛️ أين يقع هذا المكان؟",
@@ -253,8 +275,8 @@ _PLACES_FOR_PHOTO: list[dict] = [
 ]
 
 _PHENOMENA_FOR_PHOTO: list[dict] = [
-    {"title": "🌌 ظاهرة طبيعية", "hint": "ما اسم هذه الظاهرة الضوئية؟", "answers": ["الشفق القطبي", "الاورورا", "الأورورا", "aurora"], "display": "الشفق القطبي (Aurora)", "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/a/aa/Polarlicht_2.jpg/960px-Polarlicht_2.jpg"},
-    {"title": "🪐 فضاء", "hint": "ما اسم هذا الكوكب؟", "answers": ["زحل", "saturn"], "display": "كوكب زحل", "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/c/c7/Saturn_during_Equinox.jpg/960px-Saturn_during_Equinox.jpg"},
+    {"title": "🌌 ظاهرة طبيعية", "hint": "ما اسم هذه الظاهرة الضوئية؟", "answers": ["الشفق القطبي", "الاورورا", "الأورورا", "aurora"], "display": "الشفق القطبي (Aurora)", "image_url": "[https://upload.wikimedia.org/wikipedia/commons/thumb/a/aa/Polarlicht_2.jpg/960px-Polarlicht_2.jpg](https://upload.wikimedia.org/wikipedia/commons/thumb/a/aa/Polarlicht_2.jpg/960px-Polarlicht_2.jpg)"},
+    {"title": "🪐 فضاء", "hint": "ما اسم هذا الكوكب؟", "answers": ["زحل", "saturn"], "display": "كوكب زحل", "image_url": "[https://upload.wikimedia.org/wikipedia/commons/thumb/c/c7/Saturn_during_Equinox.jpg/960px-Saturn_during_Equinox.jpg](https://upload.wikimedia.org/wikipedia/commons/thumb/c/c7/Saturn_during_Equinox.jpg/960px-Saturn_during_Equinox.jpg)"},
 ]
 
 _FLAGS_FOR_PHOTO: list[dict] = [
@@ -263,7 +285,7 @@ _FLAGS_FOR_PHOTO: list[dict] = [
         "hint": "علم أي دولة هذا؟",
         "answers": answers,
         "display": name,
-        "image_url": f"https://flagcdn.com/w640/{code}.png",
+        "image_url": f"[https://flagcdn.com/w640/](https://flagcdn.com/w640/){code}.png",
     }
     for code, name, answers in _FLAGS_DATA
 ]
@@ -313,20 +335,19 @@ def _pick_non_repeating(bank: list[dict], used_ids: set[int], count: int) -> lis
 
 async def _is_image_reachable(url: str) -> bool:
     try:
-        timeout = aiohttp.ClientTimeout(total=4)
-        headers = {"User-Agent": "MjrmBot/1.0 (Discord)"}
-        async with aiohttp.ClientSession(timeout=timeout, headers=headers) as session:
-            async with session.head(url, allow_redirects=True) as resp:
-                return resp.status == 200
+        session = await _get_http_session()
+        async with session.head(url, allow_redirects=True) as resp:
+            return resp.status == 200
     except Exception:
         return False
 
 
 class MarathonRoundView(discord.ui.View):
-    def __init__(self, question: dict, scores: dict[int, int]):
+    def __init__(self, question: dict, scores: dict[int, int], streaks: dict[int, int]):
         super().__init__(timeout=16)
         self.question = question
         self.scores = scores
+        self.streaks = streaks
         self.answered: set[int] = set()
         self.first_winner: int | None = None
 
@@ -343,15 +364,45 @@ class MarathonRoundView(discord.ui.View):
                 return
             self.answered.add(uid)
             if idx == self.question["answer"]:
-                bonus = 25 if self.first_winner is None else 10
+                streak = self.streaks.get(uid, 0) + 1
+                self.streaks[uid] = streak
+                streak_bonus = min((streak - 1) * 5, 15)
+                bonus = (25 if self.first_winner is None else 10) + streak_bonus
                 if self.first_winner is None:
                     self.first_winner = uid
                 self.scores[uid] = self.scores.get(uid, 0) + bonus
-                await interaction.response.send_message(f"✅ صحيح! **+{bonus}** نقاط.", ephemeral=True)
+                await interaction.response.send_message(
+                    f"✅ صحيح! **+{bonus}** نقاط (سلسلة: {streak}).", ephemeral=True
+                )
             else:
+                self.streaks[uid] = 0
                 await interaction.response.send_message("❌ خاطئة.", ephemeral=True)
 
         return cb
+
+
+async def _publish_arena_results(
+    channel: discord.abc.Messageable,
+    db: Database,
+    scores: dict[int, int],
+    was_stopped: bool,
+    label: str,
+):
+    if not scores:
+        heading = f"🛑 تم إيقاف {label}" if was_stopped else f"🏁 انتهى {label}"
+        await channel.send(embed=MjrmConfig.embed(heading, "لم يسجل أحد نقاطاً.", MjrmConfig.DARK))
+        return
+
+    ranked = sorted(scores.items(), key=lambda x: x[1], reverse=True)
+    medals = ["🥇", "🥈", "🥉"]
+    lines = []
+    for idx, (uid, pts) in enumerate(ranked[:10]):
+        db.add_points(uid, pts, is_win=(idx == 0))
+        badge = medals[idx] if idx < 3 else f"`#{idx+1}`"
+        lines.append(f"{badge} <@{uid}> — **{pts}** نقطة")
+
+    heading = f"🛑 نتائج {label} (توقف مبكر)" if was_stopped else f"🏆 لوحة تتويج {label}"
+    await channel.send(embed=MjrmConfig.embed(heading, "\n".join(lines), MjrmConfig.SUCCESS))
 
 
 async def run_trivia_marathon(
@@ -365,11 +416,7 @@ async def run_trivia_marathon(
     with ChannelGuard(ch_id) as ok:
         if not ok:
             await channel.send(
-                embed=MjrmTheme.embed(
-                    "⚠️ الروم مشغول",
-                    "توجد فعالية جماعية نشطة الآن في هذه القناة. استخدم `/ايقاف` لإنهائها.",
-                    MjrmTheme.DANGER,
-                )
+                embed=MjrmConfig.embed("⚠️ الروم مشغول", "توجد فعالية نشطة. استخدم `/ايقاف`.", MjrmConfig.DANGER)
             )
             return
 
@@ -381,11 +428,12 @@ async def run_trivia_marathon(
                 pool[-1] = {"category": "🤖 ذكاء اصطناعي", **ai_q}
 
         scores: dict[int, int] = {}
+        streaks: dict[int, int] = {}
         await channel.send(
-            embed=MjrmTheme.embed(
-                "🔥 ماراثون MJRM الجماعي",
-                f"الجولات: **{rounds}** • الأسرع **+25**، والصحيح **+10** (استخدم `/ايقاف` في أي وقت).",
-                MjrmTheme.PRIMARY,
+            embed=MjrmConfig.embed(
+                "🔥 ماراثون MJRM التنافسي",
+                f"الجولات: **{rounds}** • الأسرع **+25** + مكافأة سلسلة متتالية.",
+                MjrmConfig.PRIMARY,
             )
         )
 
@@ -395,14 +443,11 @@ async def run_trivia_marathon(
                 was_stopped = True
                 break
 
-            view = MarathonRoundView(q, scores)
-            emb = MjrmTheme.embed(
-                f"🧠 الجولة {i}/{rounds} — {q['category']}",
-                f"**{q['q']}**",
-                MjrmTheme.GOLD,
+            view = MarathonRoundView(q, scores, streaks)
+            msg = await channel.send(
+                embed=MjrmConfig.embed(f"🧠 الجولة {i}/{rounds} — {q['category']}", f"**{q['q']}**", MjrmConfig.GOLD),
+                view=view,
             )
-            msg = await channel.send(embed=emb, view=view)
-
             for _ in range(16):
                 if ch_id in STOP_REQUESTS:
                     was_stopped = True
@@ -413,10 +458,10 @@ async def run_trivia_marathon(
                 item.disabled = True
             try:
                 await msg.edit(
-                    embed=MjrmTheme.embed(
+                    embed=MjrmConfig.embed(
                         f"⏱️ انتهت الجولة {i}",
                         f"الإجابة الصحيحة: **{q['options'][q['answer']]}**",
-                        MjrmTheme.DARK,
+                        MjrmConfig.DARK,
                     ),
                     view=view,
                 )
@@ -426,51 +471,66 @@ async def run_trivia_marathon(
             if was_stopped:
                 break
 
-        if not scores:
-            title = "🛑 تم إيقاف الماراثون" if was_stopped else "🏁 انتهى الماراثون"
-            await channel.send(embed=MjrmTheme.embed(title, "لم يسجل أحد نقاطاً.", MjrmTheme.DARK))
-            return
-
-        ranked = sorted(scores.items(), key=lambda x: x[1], reverse=True)
-        medals = ["🥇", "🥈", "🥉"]
-        lines = []
-        for idx, (uid, pts) in enumerate(ranked[:10]):
-            db.add_points(uid, pts, is_win=(idx == 0))
-            badge = medals[idx] if idx < 3 else f"`#{idx+1}`"
-            lines.append(f"{badge} <@{uid}> — **{pts}** نقطة")
-
-        title = "🛑 نتائج الماراثون (توقف مبكر)" if was_stopped else "🏆 لوحة تتويج الماراثون"
-        await channel.send(embed=MjrmTheme.embed(title, "\n".join(lines), MjrmTheme.SUCCESS))
+        await _publish_arena_results(channel, db, scores, was_stopped, "الماراثون")
 
 
-async def run_where_is_game(
+async def run_where_is_game(channel: discord.abc.Messageable, bot: discord.Client, db: Database):
+    await _run_text_photo_loop(
+        channel=channel,
+        bot=bot,
+        db=db,
+        bank=WHERE_IS_PHOTO_BANK or WHERE_IS_BANK,
+        used_ids=USED_WHERE_IDS,
+        base_reward=45,
+        timeout_sec=25.0,
+        title="🗺️ تحدي «خمّن أين؟» المفتوح",
+        prompt_label="اكتب اسم المكان أو الدولة في الشات",
+        check_reachability=True,
+    )
+
+
+async def run_photo_quiz(channel: discord.abc.Messageable, bot: discord.Client, db: Database):
+    await _run_text_photo_loop(
+        channel=channel,
+        bot=bot,
+        db=db,
+        bank=PHOTO_QUIZ_BANK,
+        used_ids=USED_PHOTO_IDS,
+        base_reward=40,
+        timeout_sec=20.0,
+        title="📸 تحدي الصور المفتوح",
+        prompt_label="أسرع إجابة في الشات تفوز",
+        check_reachability=False,
+    )
+
+
+async def _run_text_photo_loop(
     channel: discord.abc.Messageable,
     bot: discord.Client,
     db: Database,
+    bank: list[dict],
+    used_ids: set[int],
+    base_reward: int,
+    timeout_sec: float,
+    title: str,
+    prompt_label: str,
+    check_reachability: bool,
 ):
     ch_id = getattr(channel, "id", 0)
     with ChannelGuard(ch_id) as ok:
         if not ok:
             await channel.send(
-                embed=MjrmTheme.embed(
-                    "⚠️ الروم مشغول",
-                    "توجد فعالية جماعية نشطة الآن. استخدم `/ايقاف` لإنهائها.",
-                    MjrmTheme.DANGER,
-                )
+                embed=MjrmConfig.embed("⚠️ الروم مشغول", "توجد فعالية نشطة. استخدم `/ايقاف`.", MjrmConfig.DANGER)
             )
             return
 
         scores: dict[int, int] = {}
+        streaks: dict[int, int] = {}
         was_stopped = False
         round_num = 0
-        bank = WHERE_IS_PHOTO_BANK or WHERE_IS_BANK
 
         await channel.send(
-            embed=MjrmTheme.embed(
-                "🗺️ تحدي «خمّن أين؟» المفتوح (صور فقط)",
-                f"الأسئلة مستمرة بدون حد ({len(bank)} معلم مصوّر) • أول إجابة صحيحة **+45** • اكتب `/ايقاف` للإنهاء.",
-                MjrmTheme.PRIMARY,
-            )
+            embed=MjrmConfig.embed(title, f"{prompt_label} • **+{base_reward}** • `/ايقاف` للإنهاء.", MjrmConfig.PRIMARY)
         )
 
         while True:
@@ -479,35 +539,33 @@ async def run_where_is_game(
                 break
 
             round_num += 1
-            item = None
-            for _ in range(5):
-                candidate = _pick_non_repeating(bank, USED_WHERE_IDS, 1)[0]
-                if candidate.get("image_url") and await _is_image_reachable(candidate["image_url"]):
-                    item = candidate
-                    break
-            if item is None:
-                item = _pick_non_repeating(bank, USED_WHERE_IDS, 1)[0]
+            item = _pick_non_repeating(bank, used_ids, 1)[0]
+            if check_reachability and item.get("image_url"):
+                for _ in range(4):
+                    if await _is_image_reachable(item["image_url"]):
+                        break
+                    item = _pick_non_repeating(bank, used_ids, 1)[0]
 
-            emb = MjrmTheme.embed(
-                f"🗺️ الجولة {round_num} — خمّن أين؟",
-                f"{item['clues'][0]}\n\nاكتب اسم المكان أو الدولة في الشات (25 ثانية • **+45**).",
-                MjrmTheme.PRIMARY,
+            header = item.get("clues", [item.get("hint", "")])[0]
+            emb = MjrmConfig.embed(
+                f"الجولة {round_num} — {item.get('title', title)}",
+                f"{header}\n\n{prompt_label} ({int(timeout_sec)} ثانية • **+{base_reward}**).",
+                MjrmConfig.PRIMARY,
             )
             if item.get("image_url"):
                 emb.set_image(url=item["image_url"])
             await channel.send(embed=emb)
 
-            accepted = {a.strip().lower() for a in item["answers"]}
+            accepted = {_normalize_ar(a) for a in item["answers"]}
 
             def check(m: discord.Message) -> bool:
                 if m.author.bot or m.channel != channel:
                     return False
-                g = m.content.strip().lower()
+                g = _normalize_ar(m.content)
                 return g in accepted or any(a in g for a in accepted if len(a) >= 4)
 
-            wait_task = asyncio.create_task(bot.wait_for("message", timeout=25.0, check=check))
+            wait_task = asyncio.create_task(bot.wait_for("message", timeout=timeout_sec, check=check))
             win_msg = None
-
             try:
                 while not wait_task.done():
                     if ch_id in STOP_REQUESTS:
@@ -515,12 +573,11 @@ async def run_where_is_game(
                         wait_task.cancel()
                         break
                     await asyncio.sleep(1)
-
                 if not was_stopped:
                     win_msg = await wait_task
             except asyncio.TimeoutError:
                 await channel.send(
-                    embed=MjrmTheme.embed("⌛ انتهى الوقت", f"المكان: **{item['display']}**.", MjrmTheme.DARK)
+                    embed=MjrmConfig.embed("⌛ انتهى الوقت", f"الإجابة: **{item['display']}**.", MjrmConfig.DARK)
                 )
             except asyncio.CancelledError:
                 pass
@@ -529,142 +586,22 @@ async def run_where_is_game(
                     wait_task.cancel()
 
             if win_msg is not None:
-                scores[win_msg.author.id] = scores.get(win_msg.author.id, 0) + 45
+                uid = win_msg.author.id
+                streak = streaks.get(uid, 0) + 1
+                streaks[uid] = streak
+                pts = base_reward + min((streak - 1) * 5, 20)
+                scores[uid] = scores.get(uid, 0) + pts
                 await channel.send(
-                    embed=MjrmTheme.embed(
-                        "🧭 إجابة صحيحة!",
-                        f"الفائز: {win_msg.author.mention} — **{item['display']}**\n🪙 **+45**",
-                        MjrmTheme.SUCCESS,
+                    embed=MjrmConfig.embed(
+                        "🏆 إجابة صحيحة!",
+                        f"الفائز: {win_msg.author.mention} — **{item['display']}**\n🪙 **+{pts}** (سلسلة: {streak})",
+                        MjrmConfig.SUCCESS,
                     )
                 )
 
             if was_stopped or ch_id in STOP_REQUESTS:
                 was_stopped = True
                 break
+            await asyncio.sleep(3)
 
-            await asyncio.sleep(4)
-
-        if not scores:
-            title = "🛑 تم إيقاف التحدي" if was_stopped else "🏁 انتهى التحدي"
-            await channel.send(embed=MjrmTheme.embed(title, "لم يسجل أحد نقاطاً.", MjrmTheme.DARK))
-            return
-
-        ranked = sorted(scores.items(), key=lambda x: x[1], reverse=True)
-        medals = ["🥇", "🥈", "🥉"]
-        lines = []
-        for idx, (uid, pts) in enumerate(ranked[:10]):
-            db.add_points(uid, pts, is_win=(idx == 0))
-            badge = medals[idx] if idx < 3 else f"`#{idx+1}`"
-            lines.append(f"{badge} <@{uid}> — **{pts}** نقطة")
-
-        title = "🛑 نتائج «خمّن أين؟»" if was_stopped else "🏆 لوحة تتويج «خمّن أين؟»"
-        await channel.send(embed=MjrmTheme.embed(title, "\n".join(lines), MjrmTheme.SUCCESS))
-
-
-async def run_photo_quiz(
-    channel: discord.abc.Messageable,
-    bot: discord.Client,
-    db: Database,
-):
-    ch_id = getattr(channel, "id", 0)
-    with ChannelGuard(ch_id) as ok:
-        if not ok:
-            await channel.send(
-                embed=MjrmTheme.embed(
-                    "⚠️ الروم مشغول",
-                    "توجد فعالية جماعية نشطة الآن. استخدم `/ايقاف` لإنهائها.",
-                    MjrmTheme.DANGER,
-                )
-            )
-            return
-
-        scores: dict[int, int] = {}
-        was_stopped = False
-        round_num = 0
-
-        await channel.send(
-            embed=MjrmTheme.embed(
-                "📸 تحدي الصور المفتوح",
-                "الأسئلة مستمرة بدون حد • أول إجابة صحيحة **+40** • اكتب `/ايقاف` لإنهاء التحدي وإعلان النتائج.",
-                MjrmTheme.PRIMARY,
-            )
-        )
-
-        while True:
-            if ch_id in STOP_REQUESTS:
-                was_stopped = True
-                break
-
-            round_num += 1
-            item = _pick_non_repeating(PHOTO_QUIZ_BANK, USED_PHOTO_IDS, 1)[0]
-            emb = MjrmTheme.embed(
-                f"🖼️ الجولة {round_num} — {item['title']}",
-                f"{item['hint']}\n\nأول إجابة صحيحة **+40** (20 ثانية).",
-                MjrmTheme.PRIMARY,
-            )
-            if item.get("image_url"):
-                emb.set_image(url=item["image_url"])
-            await channel.send(embed=emb)
-
-            accepted = {a.strip().lower() for a in item["answers"]}
-
-            def check(m: discord.Message) -> bool:
-                if m.author.bot or m.channel != channel:
-                    return False
-                g = m.content.strip().lower()
-                return g in accepted or any(a in g for a in accepted if len(a) >= 4)
-
-            wait_task = asyncio.create_task(bot.wait_for("message", timeout=20.0, check=check))
-            win_msg = None
-
-            try:
-                while not wait_task.done():
-                    if ch_id in STOP_REQUESTS:
-                        was_stopped = True
-                        wait_task.cancel()
-                        break
-                    await asyncio.sleep(1)
-
-                if not was_stopped:
-                    win_msg = await wait_task
-            except asyncio.TimeoutError:
-                await channel.send(
-                    embed=MjrmTheme.embed("⏰ انتهى الوقت", f"الإجابة: **{item['display']}**.", MjrmTheme.DARK)
-                )
-            except asyncio.CancelledError:
-                pass
-            finally:
-                if not wait_task.done():
-                    wait_task.cancel()
-
-            if win_msg is not None:
-                scores[win_msg.author.id] = scores.get(win_msg.author.id, 0) + 40
-                await channel.send(
-                    embed=MjrmTheme.embed(
-                        "📸 أسرع عين!",
-                        f"الفائز: {win_msg.author.mention} — **{item['display']}**\n🪙 **+40**",
-                        MjrmTheme.SUCCESS,
-                    )
-                )
-
-            if was_stopped or ch_id in STOP_REQUESTS:
-                was_stopped = True
-                break
-
-            await asyncio.sleep(2)
-
-        if not scores:
-            title = "🛑 تم إيقاف التحدي" if was_stopped else "🏁 انتهى التحدي"
-            await channel.send(embed=MjrmTheme.embed(title, "لم يسجل أحد نقاطاً.", MjrmTheme.DARK))
-            return
-
-        ranked = sorted(scores.items(), key=lambda x: x[1], reverse=True)
-        medals = ["🥇", "🥈", "🥉"]
-        lines = []
-        for idx, (uid, pts) in enumerate(ranked[:10]):
-            db.add_points(uid, pts, is_win=(idx == 0))
-            badge = medals[idx] if idx < 3 else f"`#{idx+1}`"
-            lines.append(f"{badge} <@{uid}> — **{pts}** نقطة")
-
-        title = "🛑 نتائج تحدي الصور" if was_stopped else "🏆 لوحة تتويج تحدي الصور"
-        await channel.send(embed=MjrmTheme.embed(title, "\n".join(lines), MjrmTheme.SUCCESS))
+        await _publish_arena_results(channel, db, scores, was_stopped, title)
