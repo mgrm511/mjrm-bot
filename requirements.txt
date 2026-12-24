@@ -1,6 +1,5 @@
-discord.py>=2.4.0
-python-dotenv
+discord.py
 Pillow
-aiohttp
 arabic-reshaper
 python-bidi
+aiohttp
