@@ -439,7 +439,6 @@ async def marathon_cmd(interaction: discord.Interaction, rounds: int = 8):
 
 
 @bot.tree.command(name="كذبة", description="لعبة Fibbage Pro (الكذبة المقنعة) الجماعية")
-@app_commands.checks.cooldown(1, 30.0)
 @app_commands.describe(rounds="عدد الجولات (2 إلى 10، الافتراضي 5)")
 async def fibbage_cmd(interaction: discord.Interaction, rounds: int = 5):
     channel = interaction.channel
