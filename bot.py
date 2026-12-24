@@ -63,9 +63,11 @@ async def send_welcome_card(member: discord.Member, channel: discord.TextChannel
 
     emb = MjrmTheme.embed(
         "🎉 أهلاً وسهلاً في MJRM Server!",
-        f"نورت السيرفر يا {member.mention}!\n"
-        f"أنت العضو رقم **{member.guild.member_count}** في مجتمعنا.\n\n"
-        f"🎮 ابدأ اللعب الآن باستخدام أمر `/مساعدة`!",
+        (
+            f"نورت السيرفر يا {member.mention}!\n"
+            f"أنت العضو رقم **{member.guild.member_count}** في مجتمعنا.\n\n"
+            "🎮 ابدأ اللعب الآن باستخدام أمر `/مساعدة`!"
+        ),
         MjrmTheme.PRIMARY,
     )
     emb.set_image(url="attachment://welcome_mjrm.png")
@@ -108,17 +110,21 @@ class GuessView(discord.ui.View):
                 new_pts = db.add_points(interaction.user.id, 25, is_win=True)
                 emb = MjrmTheme.embed(
                     "🎉 إجابة صحيحة!",
-                    f"أحسنت يا {interaction.user.mention}!\n"
-                    f"الرقم السري كان **{self.secret_number}**.\n\n"
-                    f"🪙 حصلت على **+25 نقطة**.\n"
-                    f"📊 رصيدك الحالي: **{new_pts} نقطة**.",
+                    (
+                        f"أحسنت يا {interaction.user.mention}!\n"
+                        f"الرقم السري كان **{self.secret_number}**.\n\n"
+                        "🪙 حصلت على **+25 نقطة**.\n"
+                        f"📊 رصيدك الحالي: **{new_pts} نقطة**."
+                    ),
                     MjrmTheme.SUCCESS,
                 )
             else:
                 emb = MjrmTheme.embed(
                     "💥 حظاً أوفر!",
-                    f"اخترت **{chosen}**، لكن الرقم السري كان **{self.secret_number}**.\n"
-                    "حاول مرة أخرى بأمر `/خمن`!",
+                    (
+                        f"اخترت **{chosen}**، لكن الرقم السري كان **{self.secret_number}**.\n"
+                        "حاول مرة أخرى بأمر `/خمن`!"
+                    ),
                     MjrmTheme.DANGER,
                 )
 
@@ -146,18 +152,22 @@ async def help_cmd(interaction: discord.Interaction):
     )
     emb.add_field(
         name="🕹️ الألعاب الفردية والذكية",
-        value="`/خمن` — تخمين الرقم السري (+25)\n"
-              "`/حجر` — حجر ورقة مقص ضد البوت (+20)\n"
-              "`/قنبلة` — تفكيك القنبلة (+30)\n"
-              "`/سؤال_ذكي` — سؤال مولّد بالذكاء الاصطناعي (+35)\n"
-              "`/روليت` — روليت الحظ بالمضاعفات",
+        value=(
+            "`/خمن` — تخمين الرقم السري (+25)\n"
+            "`/حجر` — حجر ورقة مقص ضد البوت (+20)\n"
+            "`/قنبلة` — تفكيك القنبلة (+30)\n"
+            "`/سؤال_ذكي` — سؤال مولّد بالذكاء الاصطناعي (+35)\n"
+            "`/روليت` — روليت الحظ بالمضاعفات"
+        ),
         inline=False,
     )
     emb.add_field(
         name="👥 الألعاب الجماعية",
-        value="`/تحدي` — تحدي ثنائي 1v1 برهان سري\n"
-              "`/سباق` — سباق سرعة جماعي (+40)\n"
-              "`/مافيا` — مافيا كاملة بالأدوار والتصويت",
+        value=(
+            "`/تحدي` — تحدي ثنائي 1v1 برهان سري\n"
+            "`/سباق` — سباق سرعة جماعي (+40)\n"
+            "`/مافيا` — مافيا كاملة بالأدوار والتصويت"
+        ),
         inline=False,
     )
     emb.add_field(
@@ -167,9 +177,11 @@ async def help_cmd(interaction: discord.Interaction):
     )
     emb.add_field(
         name="⚙️ الإدارة والترحيب",
-        value="`/تعيين_الترحيب` — تحديد روم الترحيب\n"
-              "`/تجربة_الترحيب` — معاينة بطاقة الترحيب\n"
-              "`/تعديل_نقاط` — ضبط نقاط لاعب (إدارة)",
+        value=(
+            "`/تعيين_الترحيب` — تحديد روم الترحيب\n"
+            "`/تجربة_الترحيب` — معاينة بطاقة الترحيب\n"
+            "`/تعديل_نقاط` — ضبط نقاط لاعب (إدارة)"
+        ),
         inline=False,
     )
     await interaction.response.send_message(embed=emb)
@@ -195,9 +207,7 @@ async def rps_cmd(interaction: discord.Interaction):
         f"{interaction.user.mention} اختر حركتك خلال **30 ثانية**!",
         MjrmTheme.PRIMARY,
     )
-    await interaction.response.send_message(
-        embed=emb, view=RPSView(interaction.user.id, db)
-    )
+    await interaction.response.send_message(embed=emb, view=RPSView(interaction.user.id, db))
 
 
 @bot.tree.command(name="قنبلة", description="اختر السلك الصحيح لتفكيك القنبلة (+30 نقطة)")
@@ -206,3 +216,258 @@ async def bomb_cmd(interaction: discord.Interaction):
         "💣 تفكيك القنبلة",
         f"{interaction.user.mention} أمامك **4 أسلاك**، واحد فقط آمن! (25 ثانية)",
         MjrmTheme.DANGER,
+    )
+    await interaction.response.send_message(
+        embed=emb, view=BombDefuseView(interaction.user.id, db)
+    )
+
+
+@bot.tree.command(name="سؤال_ذكي", description="سؤال متجدد بالذكاء الاصطناعي (+35 نقطة)")
+async def ai_trivia_cmd(interaction: discord.Interaction):
+    await interaction.response.defer()
+    question = await generate_trivia_ai()
+    emb = MjrmTheme.embed(
+        "🤖 تحدي الأسئلة الذكي",
+        f"**{question['q']}**\n\nاختر الإجابة الصحيحة خلال **30 ثانية**.",
+        MjrmTheme.PRIMARY,
+    )
+    await interaction.followup.send(
+        embed=emb, view=TriviaView(interaction.user.id, question, db, reward=35)
+    )
+
+
+@bot.tree.command(name="روليت", description="راهن بجزء من نقاطك في روليت الحظ")
+@app_commands.describe(bet="عدد النقاط التي تريد المراهنة بها (الحد الأدنى 10)")
+async def roulette_cmd(interaction: discord.Interaction, bet: int):
+    uid = interaction.user.id
+    current = db.get_points(uid)
+    if bet < 10 or bet > current:
+        await interaction.response.send_message(
+            embed=MjrmTheme.embed(
+                "⚠️ رهان غير صالح",
+                f"يجب أن يكون رهانك بين **10** و**{current}** نقطة.",
+                MjrmTheme.DANGER,
+            ),
+            ephemeral=True,
+        )
+        return
+
+    multiplier = random.choices(
+        [0.0, 0.5, 1.5, 2.0, 3.0], weights=[25, 20, 25, 20, 10]
+    )[0]
+    delta = int(bet * multiplier) - bet
+    new_points = db.add_points(uid, delta, is_win=multiplier >= 1.5)
+
+    color = MjrmTheme.SUCCESS if multiplier >= 1.5 else MjrmTheme.DANGER
+    emb = MjrmTheme.embed(
+        "🎡 روليت MJRM",
+        (
+            f"**اللاعب:** {interaction.user.mention}\n"
+            f"**الرهان:** `{bet}` 🪙\n"
+            f"**المضاعف:** `x{multiplier}`\n"
+            f"**الرصيد الجديد:** `{new_points}` 🪙"
+        ),
+        color,
+    )
+    await interaction.response.send_message(embed=emb)
+
+
+@bot.tree.command(name="تحدي", description="تحدي لاعب آخر (1v1) في حجر ورقة مقص برهان نقاط")
+@app_commands.describe(opponent="اللاعب الذي تريد تحديه", wager="نقاط الرهان (الافتراضي 20)")
+async def duel_cmd(
+    interaction: discord.Interaction, opponent: discord.Member, wager: int = 20
+):
+    if not isinstance(interaction.user, discord.Member):
+        return
+    if opponent.bot or opponent.id == interaction.user.id:
+        await interaction.response.send_message(
+            embed=MjrmTheme.embed(
+                "⚠️ اختيار غير صالح", "اختر لاعباً حقيقياً غير نفسك.", MjrmTheme.DANGER
+            ),
+            ephemeral=True,
+        )
+        return
+    if wager < 10:
+        await interaction.response.send_message(
+            embed=MjrmTheme.embed(
+                "⚠️ رهان منخفض", "الحد الأدنى للرهان 10 نقاط.", MjrmTheme.DANGER
+            ),
+            ephemeral=True,
+        )
+        return
+    if (
+        db.get_points(interaction.user.id) < wager
+        or db.get_points(opponent.id) < wager
+    ):
+        await interaction.response.send_message(
+            embed=MjrmTheme.embed(
+                "⚠️ رصيد غير كافٍ",
+                "يجب أن يملك كلا اللاعبين نقاطاً كافية.",
+                MjrmTheme.DANGER,
+            ),
+            ephemeral=True,
+        )
+        return
+
+    view = DuelInviteView(interaction.user, opponent, wager, db)
+    emb = MjrmTheme.embed(
+        "⚔️ دعوة تحدٍ جماعي",
+        (
+            f"{interaction.user.mention} يتحدى {opponent.mention} على **{wager}** نقطة!\n"
+            "لديك **60 ثانية** للقبول أو الرفض."
+        ),
+        MjrmTheme.PRIMARY,
+    )
+    await interaction.response.send_message(content=opponent.mention, embed=emb, view=view)
+
+
+@bot.tree.command(name="سباق", description="إطلاق سباق سرعة جماعي في الروم (+40 نقطة للأسرع)")
+async def speed_race_cmd(interaction: discord.Interaction):
+    if interaction.channel is None:
+        return
+    await interaction.response.send_message(
+        embed=MjrmTheme.embed(
+            "⚡ تم إطلاق السباق", "استعدوا... السؤال سيظهر الآن!", MjrmTheme.SUCCESS
+        ),
+        ephemeral=True,
+    )
+    await run_speed_race(interaction.channel, bot, db)
+
+
+@bot.tree.command(name="مافيا", description="فتح لوبي لعبة مافيا جماعية كاملة")
+async def mafia_cmd(interaction: discord.Interaction):
+    view = MafiaGameView(interaction.user.id, db)
+    await interaction.response.send_message(embed=view.lobby_embed(), view=view)
+    view.message = await interaction.original_response()
+
+
+@bot.tree.command(name="رصيدي", description="عرض رصيدك من النقاط وانتصاراتك في بوت Mjrm")
+async def balance_cmd(interaction: discord.Interaction):
+    pts = db.get_points(interaction.user.id)
+    top = {uid: wins for uid, _, wins in db.top_players(limit=500)}
+    wins = top.get(interaction.user.id, 0)
+    emb = MjrmTheme.embed(
+        "💳 بطاقة اللاعب",
+        (
+            f"**اللاعب:** {interaction.user.mention}\n"
+            f"**النقاط الحالية:** `{pts}` 🪙\n"
+            f"**الانتصارات:** `{wins}` 🏅"
+        ),
+        MjrmTheme.GOLD,
+        thumbnail=interaction.user.display_avatar.url,
+    )
+    await interaction.response.send_message(embed=emb)
+
+
+@bot.tree.command(name="المتصدرين", description="عرض قائمة أعلى اللاعبين نقاطاً")
+async def leaderboard_cmd(interaction: discord.Interaction):
+    top = db.top_players(limit=10)
+    if not top:
+        await interaction.response.send_message(
+            embed=MjrmTheme.embed(
+                "🏆 لوحة المتصدرين", "لا يوجد نقاط مسجلة بعد.", MjrmTheme.DARK
+            )
+        )
+        return
+
+    medals = ["🥇", "🥈", "🥉"]
+    lines = []
+    for idx, (uid, pts, wins) in enumerate(top):
+        badge = medals[idx] if idx < 3 else f"`#{idx+1}`"
+        lines.append(f"{badge} <@{uid}> — **{pts}** نقطة ({wins} فوز)")
+
+    emb = MjrmTheme.embed(
+        f"🏆 متصدرو {MjrmTheme.NAME}", "\n".join(lines), MjrmTheme.GOLD
+    )
+    await interaction.response.send_message(embed=emb)
+
+
+@bot.tree.command(
+    name="تعيين_الترحيب", description="تحديد قسم/روم الترحيب في السيرفر (للإدارة فقط)"
+)
+@app_commands.checks.has_permissions(administrator=True)
+async def set_welcome_channel(
+    interaction: discord.Interaction, channel: discord.TextChannel
+):
+    if interaction.guild is None:
+        return
+    db.set_welcome_channel(interaction.guild.id, channel.id)
+    emb = MjrmTheme.embed(
+        "✅ تم تحديد قناة الترحيب",
+        f"سيتم إرسال بطاقات الترحيب تلقائياً في {channel.mention}",
+        MjrmTheme.SUCCESS,
+    )
+    await interaction.response.send_message(embed=emb, ephemeral=True)
+
+
+@bot.tree.command(
+    name="تجربة_الترحيب", description="إرسال بطاقة ترحيب تجريبية لمعاينة الشكل فوراً"
+)
+@app_commands.checks.has_permissions(administrator=True)
+async def test_welcome_cmd(interaction: discord.Interaction):
+    if interaction.guild is None or not isinstance(interaction.user, discord.Member):
+        return
+    channel = resolve_welcome_channel(interaction.guild)
+    if channel is None:
+        await interaction.response.send_message(
+            embed=MjrmTheme.embed(
+                "⚠️ لا توجد قناة ترحيب",
+                "استخدم `/تعيين_الترحيب` أولاً أو أنشئ قناة باسم `ترحيب` أو `welcome`.",
+                MjrmTheme.DANGER,
+            ),
+            ephemeral=True,
+        )
+        return
+
+    await interaction.response.defer(ephemeral=True)
+    await send_welcome_card(interaction.user, channel)
+    await interaction.followup.send(
+        embed=MjrmTheme.embed(
+            "✅ تم الإرسال",
+            f"تمت معاينة بطاقة الترحيب في {channel.mention}.",
+            MjrmTheme.SUCCESS,
+        ),
+        ephemeral=True,
+    )
+
+
+@bot.tree.command(
+    name="تعديل_نقاط", description="تعيين نقاط لاعب مباشرة (للإدارة فقط)"
+)
+@app_commands.checks.has_permissions(administrator=True)
+@app_commands.describe(member="العضو", points="الرصيد الجديد")
+async def set_points_cmd(
+    interaction: discord.Interaction, member: discord.Member, points: int
+):
+    db.set_points(member.id, points)
+    await interaction.response.send_message(
+        embed=MjrmTheme.embed(
+            "✅ تم التحديث",
+            f"رصيد {member.mention} أصبح **{max(0, points)}** نقطة.",
+            MjrmTheme.SUCCESS,
+        ),
+        ephemeral=True,
+    )
+
+
+@set_welcome_channel.error
+@test_welcome_cmd.error
+@set_points_cmd.error
+async def admin_cmd_error(
+    interaction: discord.Interaction, error: app_commands.AppCommandError
+):
+    if isinstance(error, app_commands.MissingPermissions):
+        await interaction.response.send_message(
+            embed=MjrmTheme.embed(
+                "⛔ صلاحيات غير كافية",
+                "هذا الأمر مخصص لإدارة السيرفر فقط.",
+                MjrmTheme.DANGER,
+            ),
+            ephemeral=True,
+        )
+
+
+if __name__ == "__main__":
+    if not TOKEN:
+        raise ValueError("❌ تأكد من إضافة DISCORD_TOKEN في متغيرات البيئة.")
+    bot.run(TOKEN)
