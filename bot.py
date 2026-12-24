@@ -895,13 +895,11 @@ class MafiaGameView(BaseGameView):
         self.host = host
         self.players = dict(players)
         self.alive = dict(players)
-        self.http_session = http_session
         self.roles = {}
-        self.phase = "night"
         self.round_num = 1
         self.channel = None
         self.game_over = False
-
+        self.votes = {}
         pids = list(self.players.keys())
         random.shuffle(pids)
         if pids:
@@ -911,80 +909,83 @@ class MafiaGameView(BaseGameView):
 
     async def start_game(self, channel):
         self.channel = channel
-        embed = mjrm_embed(
-            title="🌙 المافيا بدأت — الليلة الأولى",
-            description="اللعبة انطلقت!\nالليلة الأولى بدأت.\nتنتهي بعد **25 ثانية**.",
-            color=discord.Color.dark_blue(),
-        )
-        await channel.send(embed=embed)
-        asyncio.create_task(self.night_timer())
+        embed = mjrm_embed(title="🌙 المافيا بدأت", description="اضغط الزر لمعرفة دورك.", color=discord.Color.dark_blue())
+        await channel.send(embed=embed, view=RoleRevealView(self))
+        asyncio.create_task(self.loop())
 
-    async def night_timer(self):
+    async def loop(self):
+        await asyncio.sleep(20)
+        while not self.game_over and len(self.alive) > 1:
+            await self.day_phase()
+            if self.game_over: break
+            await self.night_phase()
+            if self.game_over: break
+
+    async def day_phase(self):
+        self.votes = {}
+        names = ", ".join(m.display_name for m in self.alive.values())
+        embed = mjrm_embed(title=f"☀️ نهار {self.round_num}", description=f"الأحياء: {names}\\nصوّتوا!", color=discord.Color.gold())
+        await self.channel.send(embed=embed, view=VoteView(self))
         await asyncio.sleep(25)
-        if self.game_over or self.force_closed:
-            return
-        await self.start_day()
+        if self.votes:
+            from collections import Counter
+            eid = Counter(self.votes.values()).most_common(1)[0][0]
+            if eid in self.alive:
+                p = self.alive.pop(eid)
+                await self.channel.send(embed=mjrm_embed(title="تصويت", description=f"أُقصي {p.display_name}", color=discord.Color.red()))
+        await self.check()
 
-    async def start_day(self):
-        if self.game_over:
-            return
-        self.phase = "day"
-        names = "\n".join(f"• {p.display_name}" for p in self.alive.values())
-        embed = mjrm_embed(
-            title=f"☀️ النهار {self.round_num}",
-            description=f"صوّتوا!\n\n**الأحياء:**\n{names}\n\nينتهي بعد **25 ثانية**.",
-            color=discord.Color.gold(),
-        )
-        await self.channel.send(embed=embed)
-        asyncio.create_task(self.day_timer())
-
-    async def day_timer(self):
-        await asyncio.sleep(25)
-        if self.game_over or self.force_closed:
-            return
-        await self.resolve_day()
-
-    async def resolve_day(self):
-        if len(self.alive) <= 1:
-            await self.end_game("انتهت اللعبة")
-            return
-        if self.alive:
-            eliminated_id = random.choice(list(self.alive.keys()))
-            eliminated = self.alive.pop(eliminated_id)
-            role = self.roles.get(eliminated_id, "مواطن")
-            embed = mjrm_embed(
-                title="🗳️ نتيجة التصويت",
-                description=f"تم إقصاء **{eliminated.display_name}**\nكان: **{role}**",
-                color=discord.Color.red(),
-            )
-            await self.channel.send(embed=embed)
-        
-        mafia_count = sum(1 for pid in self.alive if self.roles.get(pid) == "مافيا")
-        if mafia_count == 0:
-            await self.end_game("فاز المواطنون!")
-            return
-        if mafia_count >= len(self.alive):
-            await self.end_game("فازت المافيا!")
-            return
-        
+    async def night_phase(self):
         self.round_num += 1
-        embed = mjrm_embed(
-            title=f"🌙 الليلة {self.round_num}",
-            description="الليلة بدأت.\nتنتهي بعد **25 ثانية**.",
-            color=discord.Color.dark_blue(),
-        )
-        await self.channel.send(embed=embed)
-        asyncio.create_task(self.night_timer())
+        await self.channel.send(embed=mjrm_embed(title=f"🌙 ليلة {self.round_num}", description="المافيا تتحرك", color=discord.Color.dark_blue()))
+        await asyncio.sleep(15)
+        cits = [i for i in self.alive if self.roles.get(i) != "مافيا"]
+        if cits:
+            t = random.choice(cits)
+            p = self.alive.pop(t)
+            await self.channel.send(embed=mjrm_embed(title="ضحية", description=f"قُتل {p.display_name}", color=discord.Color.dark_red()))
+        await self.check()
 
-    async def end_game(self, result):
+    async def check(self):
+        m = sum(1 for i in self.alive if self.roles.get(i) == "مافيا")
+        if m == 0: await self.finish("المواطنون")
+        elif m >= len(self.alive): await self.finish("المافيا")
+
+    async def finish(self, winner):
+        if self.game_over: return
         self.game_over = True
-        embed = mjrm_embed(
-            title="🏁 انتهت المافيا",
-            description=result,
-            color=discord.Color.green(),
-        )
-        await self.channel.send(embed=embed)
+        w, l = [], []
+        for i, mem in self.players.items():
+            r = self.roles.get(i, "مواطن")
+            (w if (winner=="المافيا" and r=="مافيا") or (winner=="المواطنون" and r!="مافيا") else l).append(f"{mem.display_name} ({r})")
+        desc = "**فائزون:**\\n" + "\\n".join(w or ["-"]) + "\\n**خاسرون:**\\n" + "\\n".join(l or ["-"])
+        await self.channel.send(embed=mjrm_embed(title="🏁 انتهت", description=desc, color=discord.Color.green()))
         ACTIVE_GAMES.pop(self.channel_id, None)
+
+class RoleRevealView(discord.ui.View):
+    def __init__(self, g):
+        super().__init__(timeout=60)
+        self.g = g
+    @discord.ui.button(label="اعرف دورك", style=discord.ButtonStyle.primary)
+    async def btn(self, i, b):
+        await i.response.send_message(f"دورك: **{self.g.roles.get(i.user.id,'مواطن')}**", ephemeral=True)
+
+class VoteView(discord.ui.View):
+    def __init__(self, g):
+        super().__init__(timeout=30)
+        self.g = g
+        opts = [discord.SelectOption(label=m.display_name[:15], value=str(i)) for i,m in list(g.alive.items())[:25]]
+        if opts:
+            s = discord.ui.Select(placeholder="صوّت", options=opts)
+            s.callback = self.cb
+            self.add_item(s)
+    async def cb(self, i):
+        if i.user.id in self.g.alive:
+            self.g.votes[i.user.id] = int(i.data["values"][0])
+            await i.response.send_message("تم ✅", ephemeral=True)
+        else:
+            await i.response.send_message("مقصي", ephemeral=True)
+
 
 
 class MafiaLobbyView(BaseGameView):
