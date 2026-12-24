@@ -3045,3 +3045,4 @@ async def on_message(message: discord.Message):
                 pass
             break
     await bot.process_commands(message)
+
