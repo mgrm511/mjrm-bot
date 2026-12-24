@@ -925,27 +925,18 @@ class MafiaGameView(BaseGameView):
 
 
     async def begin_game(self, channel):
-        """بدء اللعبة بشكل صحيح وآمن"""
-        try:
-            self.channel = channel
-            # Assign roles first
-            pids = list(self.all_players.keys())
-            if pids:
-                self.roles[pids[0]] = "مافيا"
-            embed = mjrm_embed(
-                title="🌙 بدأت المافيا!",
-                description="اللعبة بدأت!\nالمرحلة الليلية تنتهي تلقائياً بعد **25 ثانية**.",
-                color=discord.Color.dark_blue(),
-            )
-            msg = await channel.send(embed=embed)
-            self.message = msg
-            asyncio.create_task(self.start_phase_timer("night"))
-        except Exception as e:
-            logger.error(f"begin_game error: {e}")
-            try:
-                await channel.send(f"⚠️ خطأ في البدء: {e}")
-            except:
-                pass
+        """بدء اللعبة فوراً"""
+        self.channel = channel
+        pids = list(self.all_players.keys())
+        if pids:
+            self.roles[pids[0]] = "مافيا"
+        embed = mjrm_embed(
+            title="🌙 المافيا بدأت الآن!",
+            description="اللعبة انطلقت!\nالليلة الأولى تبدأ فوراً.\nالمرحلة تنتهي بعد **25 ثانية**.",
+            color=discord.Color.dark_blue(),
+        )
+        await channel.send(embed=embed)
+        asyncio.create_task(self.start_phase_timer("night"))
 
     async def start_phase_timer(self, phase: str):
         """مؤقت تلقائي 25 ثانية لكل مرحلة"""
@@ -1155,15 +1146,17 @@ class MafiaLobbyView(BaseGameView):
 
     @discord.ui.button(label="بدء المافيا", emoji="🔥", style=discord.ButtonStyle.danger)
     async def start_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
-        if self.force_closed or interaction.user.id != self.host.id or len(self.players) < 1:
-            await interaction.response.send_message("⚠️ تحتاج لاعب واحد على الأقل وأن تكون المنظم!", ephemeral=True)
+        if self.force_closed or self.started or interaction.user.id != self.host.id or len(self.players) < 1:
+            await interaction.response.send_message("⚠️ اللعبة بدأت بالفعل أو تحتاج لاعب واحد على الأقل!", ephemeral=True)
             return
         self.started = True
+        await interaction.response.send_message("🔥 جاري بدء المافيا...", ephemeral=True)
         gv = MafiaGameView(self.host, self.players, self.channel_id, self.http_session)
         register_game(self.channel_id, self.host.id, "المافيا", gv)
-        await interaction.response.defer()
-        await gv.begin_game(interaction.channel)
-        await interaction.followup.send("✅ بدأت لعبة المافيا! المراحل تتقدم تلقائياً كل 25 ثانية.", ephemeral=True)
+        try:
+            await gv.begin_game(interaction.channel)
+        except Exception as e:
+            await interaction.channel.send(f"⚠️ خطأ في البدء: {e}")
 
 
 # ===================== 7. الروليت الملكي =====================
