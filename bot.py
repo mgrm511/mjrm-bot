@@ -2848,6 +2848,53 @@ async def on_member_join(member: discord.Member):
         print(f"⚠️ تعذر إرسال الترحيب للعضو {member.id}: {e}")
 
 
+
+async def create_games_menu_card(session, server_name: str, pts: int) -> discord.File:
+    """بطاقة مصورة كاملة لقائمة الألعاب مع خلفية"""
+    width, height = 1000, 620
+    # خلفية داكنة بنفسجية
+    image = Image.new("RGB", (width, height), (25, 10, 45))
+    draw = ImageDraw.Draw(image, "RGBA")
+    
+    # تدرج بسيط
+    for y in range(height):
+        alpha = int(40 + (y / height) * 60)
+        draw.line([(0, y), (width, y)], fill=(108, 60, 225, alpha))
+    
+    # إطار ذهبي
+    draw.rounded_rectangle((20, 20, width-20, height-20), radius=25, outline=(224, 183, 82), width=4)
+    
+    # عنوان
+    title_font = get_font(48, True)
+    draw.text((width//2, 70), "MJRM GAMES", font=title_font, fill=(224, 183, 82), anchor="mm")
+    draw.text((width//2, 120), "مركز الألعاب", font=get_font(32), fill=(255, 255, 255), anchor="mm")
+    
+    # وصف
+    desc = f"مرحباً بك في صالة ألعاب {server_name}"
+    draw.text((width//2, 180), desc, font=get_font(24), fill=(200, 200, 220), anchor="mm")
+    
+    # قائمة الألعاب (مختصرة)
+    games_text = [
+        "🔪 المافيا    🕵️ برا السالفة    👑 الروليت",
+        "🤔 لو خيروك    🏛️ عواصم    🚩 أعلام",
+        "❌ إكس أو    ✂️ حجرة ورقة مقص    🔢 تخمين",
+        "⚡ حساب سريع    ⌨️ أسرع كتابة    🧠 تحدي"
+    ]
+    y_pos = 260
+    for line in games_text:
+        draw.text((width//2, y_pos), line, font=get_font(26), fill=(255, 255, 255), anchor="mm")
+        y_pos += 50
+    
+    # رصيد
+    draw.text((width//2, height-80), f"رصيدك: {pts} نقطة", font=get_font(28, True), fill=(224, 183, 82), anchor="mm")
+    draw.text((width//2, height-40), "اختر لعبتك من القائمة أدناه", font=get_font(20), fill=(180, 180, 200), anchor="mm")
+    
+    buffer = io.BytesIO()
+    image.save(buffer, format="PNG", optimize=True)
+    buffer.seek(0)
+    return discord.File(buffer, filename="mjrm_games_menu.png")
+
+
 @bot.tree.command(name="games", description="افتح مركز الألعاب واختر لعبتك")
 async def games_cmd(interaction: discord.Interaction):
     # أقرّ باستلام الأمر فوراً حتى لا تنتهي مهلة Discord أثناء تجهيز القائمة.
@@ -2874,12 +2921,13 @@ async def games_cmd(interaction: discord.Interaction):
             ),
             color=discord.Color.blurple(),
         )
-        embed.set_image(url="https://i.imgur.com/Gjax8CW.jpeg")
+        card = await create_games_menu_card(bot.http_session, server_name, pts)
+        embed.set_image(url="attachment://mjrm_games_menu.png")
         embed.set_footer(text=f"رصيدك: {pts} نقطة • Mjrm Games")
         if interaction.guild and interaction.guild.icon:
             embed.set_thumbnail(url=interaction.guild.icon.url)
         view = GamesHubView(interaction.user, interaction.channel_id, bot.http_session)
-        await interaction.followup.send(embed=embed, view=view)
+        await interaction.followup.send(embed=embed, file=card, view=view)
     except Exception:
         logger.exception("فشل تنفيذ أمر /games للمستخدم %s", interaction.user.id)
         await interaction.followup.send(
