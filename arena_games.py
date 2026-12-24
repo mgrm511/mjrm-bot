@@ -8,6 +8,9 @@ from database import Database
 # قفل القنوات لمنع تداخل لعبتين جماعيتين في نفس الروم
 ACTIVE_CHANNELS: set[int] = set()
 
+# طلبات الإيقاف لكل قناة
+STOP_REQUESTS: set[int] = set()
+
 # تتبع الأسئلة المستخدمة لمنع التكرار السريع
 USED_MARATHON_IDS: set[int] = set()
 USED_WHERE_IDS: set[int] = set()
@@ -119,7 +122,6 @@ MARATHON_BANK = [
 
 # بنك الأماكن والمناطق (50 مكاناً ومنطقة: 20 بصور مباشرة مضمونة + 30 بتلميحات متدرجة)
 WHERE_IS_BANK = [
-    # --- 20 مكاناً بصور مباشرة ---
     {"clues": ["تلميح 1: معلم صخري وردي منحوت في الجبال.", "تلميح 2: يقع في الأردن."], "answers": ["الاردن", "الأردن", "jordan", "البتراء"], "display": "البتراء — الأردن", "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/e/e5/Al_Khazneh_Petra_edit_2.jpg/960px-Al_Khazneh_Petra_edit_2.jpg"},
     {"clues": ["تلميح 1: قنوات مائية وقوارب جندول تاريخية.", "تلميح 2: يقع في إيطاليا."], "answers": ["البندقية", "فينيسيا", "venice", "إيطاليا", "ايطاليا"], "display": "البندقية — إيطاليا", "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/d/df/Santa_Maria_della_Salute_%282%29.jpg/960px-Santa_Maria_della_Salute_%282%29.jpg"},
     {"clues": ["تلميح 1: برج حديدي شهير في باريس.", "تلميح 2: يقع في فرنسا."], "answers": ["برج ايفل", "برج إيفل", "ايفل", "eiffel", "فرنسا", "باريس"], "display": "برج إيفل — فرنسا", "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/8/85/Tour_Eiffel_Wikimedia_Commons_%28cropped%29.jpg/800px-Tour_Eiffel_Wikimedia_Commons_%28cropped%29.jpg"},
@@ -140,7 +142,6 @@ WHERE_IS_BANK = [
     {"clues": ["تلميح 1: أهرامات فرعونية في الجيزة.", "تلميح 2: تقع في مصر."], "answers": ["مصر", "الاهرامات", "الأهرامات", "الجيزة", "egypt"], "display": "أهرامات الجيزة — مصر", "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/a/af/All_Gizah_Pyramids.jpg/960px-All_Gizah_Pyramids.jpg"},
     {"clues": ["تلميح 1: منازل بيضاء وقباب زرقاء على البحر.", "تلميح 2: تقع في اليونان."], "answers": ["سانتوريني", "santorini", "اليونان", "greece"], "display": "سانتوريني — اليونان", "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/8/82/Oia%2C_Santorini_HDR_sunset.jpg/960px-Oia%2C_Santorini_HDR_sunset.jpg"},
     {"clues": ["تلميح 1: صرح تاريخي بقبة ضخمة في إسطنبول.", "تلميح 2: يقع في تركيا."], "answers": ["ايا صوفيا", "آيا صوفيا", "تركيا", "اسطنبول", "إسطنبول", "turkey"], "display": "آيا صوفيا — تركيا", "image_url": "https://upload.wikimedia.org/wikipedia/commons/thumb/2/22/Hagia_Sophia_Mars_2013.jpg/960px-Hagia_Sophia_Mars_2013.jpg"},
-    # --- 30 مكاناً ومنطقة إضافية (تعمل بالتلميحات الفورية بدون أخطاء) ---
     {"clues": ["تلميح 1: مدينة تاريخية في السعودية تشتهر بمدائن صالح (الحِجر).", "تلميح 2: تقع في منطقة المدينة المنورة شمال غرب المملكة."], "answers": ["العلا", "مدائن صالح", "الحجر", "السعودية"], "display": "العُلا / الحِجر — السعودية", "image_url": None},
     {"clues": ["تلميح 1: حي تاريخي عريق في الرياض يُعد مهد الدولة السعودية الأولى.", "تلميح 2: يضم حي الطريف المسجل في اليونسكو."], "answers": ["الدرعية", "الطريف", "الرياض", "السعودية"], "display": "الدرعية التاريخية — السعودية", "image_url": None},
     {"clues": ["تلميح 1: منطقة خضراء ومرتفعات ضبابية باردة جنوب السعودية.", "تلميح 2: تشتهر بالسودة وتلفريك الجبال."], "answers": ["أبها", "ابها", "عسير", "السودة", "السعودية"], "display": "أبها / السودة — السعودية", "image_url": None},
@@ -300,6 +301,13 @@ PHOTO_QUIZ_BANK: list[dict] = (
 )
 
 
+def stop_channel_game(channel_id: int) -> bool:
+    if channel_id not in ACTIVE_CHANNELS:
+        return False
+    STOP_REQUESTS.add(channel_id)
+    return True
+
+
 class ChannelGuard:
     def __init__(self, channel_id: int):
         self.channel_id = channel_id
@@ -309,10 +317,12 @@ class ChannelGuard:
         if self.channel_id in ACTIVE_CHANNELS:
             return False
         ACTIVE_CHANNELS.add(self.channel_id)
+        STOP_REQUESTS.discard(self.channel_id)
         self.acquired = True
         return True
 
     def __exit__(self, exc_type, exc_val, exc_tb):
+        STOP_REQUESTS.discard(self.channel_id)
         if self.acquired:
             ACTIVE_CHANNELS.discard(self.channel_id)
 
@@ -369,7 +379,13 @@ async def run_trivia_marathon(
     ch_id = getattr(channel, "id", 0)
     with ChannelGuard(ch_id) as ok:
         if not ok:
-            await channel.send(embed=MjrmTheme.embed("⚠️ الروم مشغول", "توجد فعالية جماعية نشطة الآن في هذه القناة.", MjrmTheme.DANGER))
+            await channel.send(
+                embed=MjrmTheme.embed(
+                    "⚠️ الروم مشغول",
+                    "توجد فعالية جماعية نشطة الآن في هذه القناة. استخدم `/ايقاف` لإنهائها.",
+                    MjrmTheme.DANGER,
+                )
+            )
             return
 
         rounds = max(3, min(rounds, 12))
@@ -383,12 +399,17 @@ async def run_trivia_marathon(
         await channel.send(
             embed=MjrmTheme.embed(
                 "🔥 ماراثون MJRM الجماعي",
-                f"الجولات: **{rounds}** • الأسرع **+25**، والصحيح **+10** (16 ثانية لكل جولة).",
+                f"الجولات: **{rounds}** • الأسرع **+25**، والصحيح **+10** (استخدم `/ايقاف` في أي وقت).",
                 MjrmTheme.PRIMARY,
             )
         )
 
+        was_stopped = False
         for i, q in enumerate(pool, start=1):
+            if ch_id in STOP_REQUESTS:
+                was_stopped = True
+                break
+
             view = MarathonRoundView(q, scores)
             emb = MjrmTheme.embed(
                 f"🧠 الجولة {i}/{rounds} — {q['category']}",
@@ -396,7 +417,13 @@ async def run_trivia_marathon(
                 MjrmTheme.GOLD,
             )
             msg = await channel.send(embed=emb, view=view)
-            await asyncio.sleep(16)
+
+            for _ in range(16):
+                if ch_id in STOP_REQUESTS:
+                    was_stopped = True
+                    break
+                await asyncio.sleep(1)
+
             for item in view.children:
                 item.disabled = True
             try:
@@ -411,8 +438,12 @@ async def run_trivia_marathon(
             except discord.HTTPException:
                 pass
 
+            if was_stopped:
+                break
+
         if not scores:
-            await channel.send(embed=MjrmTheme.embed("🏁 انتهى الماراثون", "لم يسجل أحد نقاطاً.", MjrmTheme.DARK))
+            title = "🛑 تم إيقاف الماراثون" if was_stopped else "🏁 انتهى الماراثون"
+            await channel.send(embed=MjrmTheme.embed(title, "لم يسجل أحد نقاطاً.", MjrmTheme.DARK))
             return
 
         ranked = sorted(scores.items(), key=lambda x: x[1], reverse=True)
@@ -423,7 +454,8 @@ async def run_trivia_marathon(
             badge = medals[idx] if idx < 3 else f"`#{idx+1}`"
             lines.append(f"{badge} <@{uid}> — **{pts}** نقطة")
 
-        await channel.send(embed=MjrmTheme.embed("🏆 لوحة تتويج الماراثون", "\n".join(lines), MjrmTheme.SUCCESS))
+        title = "🛑 نتائج الماراثون (توقف مبكر)" if was_stopped else "🏆 لوحة تتويج الماراثون"
+        await channel.send(embed=MjrmTheme.embed(title, "\n".join(lines), MjrmTheme.SUCCESS))
 
 
 async def run_where_is_game(channel: discord.abc.Messageable, bot: discord.Client, db: Database):
