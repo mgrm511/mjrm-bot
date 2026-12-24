@@ -14,6 +14,7 @@ from arena_games import (
     run_photo_quiz,
     run_trivia_marathon,
     run_where_is_game,
+    stop_channel_game,
 )
 from config import MjrmTheme
 from database import Database
@@ -199,6 +200,7 @@ async def help_cmd(interaction: discord.Interaction):
         name="👥 الألعاب الجماعية والفعاليات",
         value=(
             "`/ماراثون` — أسئلة متتالية جماعية حتى 12 جولة\n"
+            "`/ايقاف` — إيقاف الماراثون أو الفعالية النشطة فوراً\n"
             "`/اين` — تخمين الأماكن والمعالم بتلميحات (+45)\n"
             "`/صورة` — تحدي صور ومعالم/ظواهر سريع (+40)\n"
             "`/تحدي` — تحدي ثنائي 1v1 برهان سري\n"
@@ -409,6 +411,30 @@ async def marathon_cmd(interaction: discord.Interaction, rounds: int = 8):
         ephemeral=True,
     )
     await run_trivia_marathon(interaction.channel, bot, db, rounds=rounds, include_ai=True)
+
+
+@bot.tree.command(name="ايقاف", description="إيقاف الماراثون أو الفعالية الجماعية النشطة في الروم فوراً")
+async def stop_game_cmd(interaction: discord.Interaction):
+    if interaction.channel is None:
+        return
+    stopped = stop_channel_game(interaction.channel.id)
+    if stopped:
+        await interaction.response.send_message(
+            embed=MjrmTheme.embed(
+                "🛑 تم إيقاف الفعالية",
+                "سيتم إنهاء الجولة الحالية وتحرير الروم وحفظ النقاط المكتسبة.",
+                MjrmTheme.GOLD,
+            )
+        )
+    else:
+        await interaction.response.send_message(
+            embed=MjrmTheme.embed(
+                "ℹ️ لا توجد فعالية",
+                "لا توجد لعبة جماعية نشطة حالياً في هذا الروم.",
+                MjrmTheme.DARK,
+            ),
+            ephemeral=True,
+        )
 
 
 @bot.tree.command(name="اين", description="لعبة تخمين الأماكن والمعالم بتلميحات متدرجة (+45)")
