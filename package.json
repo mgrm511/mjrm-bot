@@ -1,21 +1,17 @@
 {
-  "name": "mjrm-global-games-bot",
-  "version": "2.0.0",
-  "description": "بوت الألعاب الجماعية العالمي - Mjrm Server",
+  "name": "mjrm-global-hub",
+  "version": "3.0.0",
   "main": "dist/index.js",
   "scripts": {
     "build": "tsc",
-    "start": "node dist/index.js",
-    "dev": "ts-node src/index.ts"
+    "start": "node dist/index.js"
   },
   "dependencies": {
     "discord.js": "^14.16.3",
-    "discord-gamecord": "^4.4.1",
     "dotenv": "^16.4.5"
   },
   "devDependencies": {
     "@types/node": "^20.11.0",
-    "ts-node": "^10.9.2",
     "typescript": "^5.3.3"
   }
 }
