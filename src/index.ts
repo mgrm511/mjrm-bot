@@ -13,31 +13,83 @@ import {
   User,
   MessageFlags,
   TextChannel,
+  ButtonInteraction,
+  StringSelectMenuInteraction,
 } from "discord.js";
+import fs from "node:fs";
+import path from "node:path";
 import "dotenv/config";
 import { THEME } from "./theme";
 
-const client = new Client({
-  intents: [
-    GatewayIntentBits.Guilds,
-    GatewayIntentBits.GuildMessages,
-    GatewayIntentBits.MessageContent,
-  ],
-});
-
-// ================= الاقتصاد والترتيب =================
-const coins = new Map<string, number>();
-const wins = new Map<string, number>();
-const getCoins = (id: string) => coins.get(id) ?? 500;
-const addCoins = (id: string, delta: number) =>
-  coins.set(id, Math.max(0, getCoins(id) + delta));
-const addWin = (id: string) => wins.set(id, (wins.get(id) ?? 0) + 1);
-
-function shuffle<T>(arr: T[]): T[] {
-  return [...arr].sort(() => Math.random() - 0.5);
+// ================= حفظ دائم على القرص =================
+interface PlayerStats {
+  coins: number;
+  wins: number;
+  games: number;
+  lastDaily: number;
+}
+interface PersistentState {
+  players: Record<string, PlayerStats>;
 }
 
-// ================= بنك الأسئلة الثقافية المتتالية =================
+const DATA_DIR = path.resolve(process.cwd(), "data");
+const STATE_FILE = path.join(DATA_DIR, "state.json");
+
+function loadState(): PersistentState {
+  try {
+    if (!fs.existsSync(STATE_FILE)) {
+      return { players: {} };
+    }
+    const raw = fs.readFileSync(STATE_FILE, "utf8");
+    const parsed = JSON.parse(raw) as PersistentState;
+    return { players: parsed.players ?? {} };
+  } catch {
+    return { players: {} };
+  }
+}
+
+let state = loadState();
+let saveTimer: NodeJS.Timeout | null = null;
+
+function scheduleSave() {
+  if (saveTimer) return;
+  saveTimer = setTimeout(() => {
+    saveTimer = null;
+    try {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+      fs.writeFileSync(STATE_FILE, JSON.stringify(state, null, 2), "utf8");
+    } catch (err) {
+      console.error("Failed to save state:", err);
+    }
+  }, 500);
+}
+
+function getStats(userId: string): PlayerStats {
+  if (!state.players[userId]) {
+    state.players[userId] = { coins: 500, wins: 0, games: 0, lastDaily: 0 };
+    scheduleSave();
+  }
+  return state.players[userId];
+}
+
+function rewardPlayer(userId: string, coinsDelta: number, winDelta = 0, gameDelta = 0) {
+  const s = getStats(userId);
+  s.coins = Math.max(0, s.coins + coinsDelta);
+  s.wins += winDelta;
+  s.games += gameDelta;
+  scheduleSave();
+}
+
+function shuffle<T>(arr: T[]): T[] {
+  const copy = [...arr];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
+// ================= بنك الأسئلة =================
 interface TriviaItem {
   q: string;
   options: [string, string, string, string];
@@ -68,16 +120,17 @@ const TRIVIA_BANK: TriviaItem[] = [
   { q: "ما العملة الرسمية للمملكة المتحدة؟", options: ["اليورو", "الدولار", "الجنيه الإسترليني", "الفرنك"], answerIndex: 2, category: "اقتصاد" },
 ];
 
-// ================= جلسات الأسئلة المتتالية =================
+// ================= جلسات الأسئلة التلقائية =================
 interface TriviaSession {
   channelId: string;
-  hostId: string;
   queue: TriviaItem[];
   index: number;
   scores: Map<string, number>;
+  participants: Set<string>;
   answeredThisRound: Set<string>;
   roundWinnerId?: string;
   active: boolean;
+  timer?: NodeJS.Timeout;
 }
 const triviaSessions = new Map<string, TriviaSession>();
 
@@ -86,14 +139,14 @@ function buildTriviaEmbed(session: TriviaSession) {
   return new EmbedBuilder()
     .setColor(THEME.colors.neon)
     .setAuthor({ name: THEME.brandName, iconURL: THEME.logoUrl })
-    .setTitle(`🧠 سلسلة الأسئلة الثقافية • ${session.index + 1}/${session.queue.length}`)
+    .setTitle(`🧠 سلسلة الأسئلة • ${session.index + 1}/${session.queue.length}`)
     .setDescription(
       [
-        `> **التصنيف:** \`${item.category}\``,
+        `> **التصنيف:** \`${item.category}\` · **مهلة السؤال:** \`25 ثانية\``,
         "",
         `### ${item.q}`,
         "",
-        `أسرع إجابة صحيحة تكسب **+50** ${THEME.currency}`,
+        `أول إجابة صحيحة تكسب **+60** ${THEME.currency}`,
       ].join("\n")
     )
     .setImage(THEME.bannerUrl)
@@ -113,54 +166,103 @@ function buildTriviaButtons(session: TriviaSession) {
   );
 }
 
-async function sendNextTrivia(channel: TextChannel, session: TriviaSession) {
-  if (!session.active) return;
-  if (session.index >= session.queue.length) {
-    session.active = false;
-    triviaSessions.delete(session.channelId);
+function clearTriviaTimer(session: TriviaSession) {
+  if (session.timer) {
+    clearTimeout(session.timer);
+    session.timer = undefined;
+  }
+}
 
-    const ranking = [...session.scores.entries()].sort((a, b) => b[1] - a[1]);
-    ranking.forEach(([uid, pts], i) => {
-      addCoins(uid, i === 0 ? 350 : pts * 25);
-      if (i === 0) addWin(uid);
-    });
+async function finishTrivia(channel: TextChannel, session: TriviaSession) {
+  clearTriviaTimer(session);
+  session.active = false;
+  triviaSessions.delete(session.channelId);
 
-    await channel.send({
+  const ranking = [...session.scores.entries()].sort((a, b) => b[1] - a[1]);
+  for (const uid of session.participants) {
+    rewardPlayer(uid, 0, 0, 1);
+  }
+  ranking.forEach(([uid, pts], i) => {
+    rewardPlayer(uid, i === 0 ? 400 : pts * 30, i === 0 ? 1 : 0, 0);
+  });
+
+  await channel
+    .send({
       embeds: [
         new EmbedBuilder()
           .setColor(THEME.colors.gold)
           .setAuthor({ name: THEME.brandName, iconURL: THEME.logoUrl })
-          .setTitle("🏆 ختام السلسلة الثقافية")
+          .setTitle("🏆 نتائج السلسلة الثقافية")
           .setDescription(
             ranking.length
               ? ranking
                   .map(([id, pts], i) => `${i === 0 ? "👑" : `**${i + 1}.**`} <@${id}> — **${pts}** نقاط`)
                   .join("\n")
-              : "لم يشارك أحد."
+              : "انتهت السلسلة دون تسجيل نقاط."
           )
           .setImage(THEME.bannerUrl)
           .setFooter({ text: THEME.footer }),
       ],
-    });
+    })
+    .catch(() => null);
+}
+
+async function sendTriviaRound(channel: TextChannel, session: TriviaSession) {
+  clearTriviaTimer(session);
+  if (!session.active) return;
+  if (session.index >= session.queue.length) {
+    await finishTrivia(channel, session);
     return;
   }
 
   session.answeredThisRound.clear();
   session.roundWinnerId = undefined;
 
-  await channel.send({
-    embeds: [buildTriviaEmbed(session)],
-    components: [buildTriviaButtons(session)],
-  });
+  await channel
+    .send({
+      embeds: [buildTriviaEmbed(session)],
+      components: [buildTriviaButtons(session)],
+    })
+    .catch(() => null);
+
+  session.timer = setTimeout(async () => {
+    if (!session.active) return;
+    const current = session.queue[session.index];
+    if (!session.roundWinnerId && current) {
+      await channel
+        .send(`⏱️ انتهى الوقت! الإجابة الصحيحة كانت: **${current.options[current.answerIndex]}**`)
+        .catch(() => null);
+    }
+    session.index += 1;
+    await sendTriviaRound(channel, session);
+  }, 25_000);
 }
 
-// ================= جلسات التخمين الجماعي =================
+async function startTriviaInChannel(channel: TextChannel) {
+  const existing = triviaSessions.get(channel.id);
+  if (existing) clearTriviaTimer(existing);
+
+  const session: TriviaSession = {
+    channelId: channel.id,
+    queue: shuffle(TRIVIA_BANK),
+    index: 0,
+    scores: new Map(),
+    participants: new Set(),
+    answeredThisRound: new Set(),
+    active: true,
+  };
+  triviaSessions.set(channel.id, session);
+  await sendTriviaRound(channel, session);
+}
+
+// ================= جلسات التخمين التلقائية =================
 interface GuessSession {
   channelId: string;
   mode: "NUMBER" | "WORD";
   secret: string;
   hint: string;
   attempts: number;
+  timer: NodeJS.Timeout;
 }
 const guessSessions = new Map<string, GuessSession>();
 
@@ -173,7 +275,53 @@ const WORD_PUZZLES = [
   { word: "سراب", hint: "وهم بصري يظهر في الصحراء" },
 ];
 
-// ================= مافيا (أدوار وإجراءات داخل القناة Ephemeral) =================
+async function startGuessInChannel(channel: TextChannel, forcedMode?: "NUMBER" | "WORD") {
+  const prev = guessSessions.get(channel.id);
+  if (prev) clearTimeout(prev.timer);
+
+  const mode: "NUMBER" | "WORD" = forcedMode ?? (Math.random() < 0.5 ? "NUMBER" : "WORD");
+  const secret = mode === "NUMBER" ? String(Math.floor(Math.random() * 100) + 1) : "";
+  const puzzle = WORD_PUZZLES[Math.floor(Math.random() * WORD_PUZZLES.length)];
+
+  const timer = setTimeout(async () => {
+    const active = guessSessions.get(channel.id);
+    if (!active) return;
+    guessSessions.delete(channel.id);
+    await channel
+      .send(`⌛ انتهى وقت التخمين! الحل كان: **${active.secret}**`)
+      .catch(() => null);
+  }, 90_000);
+
+  const session: GuessSession = {
+    channelId: channel.id,
+    mode,
+    secret: mode === "NUMBER" ? secret : puzzle.word,
+    hint: mode === "NUMBER" ? "1 - 100" : puzzle.hint,
+    attempts: 0,
+    timer,
+  };
+  guessSessions.set(channel.id, session);
+
+  await channel
+    .send({
+      embeds: [
+        new EmbedBuilder()
+          .setColor(THEME.colors.gold)
+          .setAuthor({ name: THEME.brandName, iconURL: THEME.logoUrl })
+          .setTitle(mode === "NUMBER" ? "🔢 تخمين رقم جماعي" : "🧩 تخمين كلمة جماعي")
+          .setDescription(
+            mode === "NUMBER"
+              ? "اكتب رقمًا بين **1 و 100** في الشات خلال **90 ثانية**!"
+              : `التلميح: **${puzzle.hint}** — اكتب الكلمة في الشات خلال **90 ثانية**!`
+          )
+          .setImage(THEME.bannerUrl)
+          .setFooter({ text: THEME.footer }),
+      ],
+    })
+    .catch(() => null);
+}
+
+// ================= مافيا تلقائية (Ephemeral داخل القناة) =================
 type Role = "MAFIA" | "DOCTOR" | "DETECTIVE" | "CITIZEN";
 type Phase = "LOBBY" | "NIGHT" | "DAY";
 
@@ -192,8 +340,16 @@ interface MafiaGame {
   nightHeal?: string;
   actedNight: Set<string>;
   votes: Map<string, string>;
+  timer?: NodeJS.Timeout;
 }
 const mafiaGames = new Map<string, MafiaGame>();
+
+function clearMafiaTimer(g: MafiaGame) {
+  if (g.timer) {
+    clearTimeout(g.timer);
+    g.timer = undefined;
+  }
+}
 
 function roleLabel(role: Role) {
   if (role === "MAFIA") return "🕶️ مافيا";
@@ -211,7 +367,8 @@ function mafiaLobbyEmbed(g: MafiaGame) {
     .setDescription(
       [
         `المضيف: <@${g.hostId}> · اللاعبون: **${g.players.size}** (الحد الأدنى 4)`,
-        "الأدوار وإجراءات الليل تظهر **داخل القناة لك وحدك** (بدون خاص).",
+        "الأدوار وإجراءات الليل تظهر **داخل القناة لك وحدك** (بدون رسائل خاصة).",
+        "يبدأ الليل تلقائيًا أو عبر المضيف، وتُحسم المراحل بمؤقّت تلقائي.",
         "",
         "**القائمة:**",
         list.join("\n"),
@@ -225,14 +382,14 @@ function mafiaLobbyEmbed(g: MafiaGame) {
 function mafiaLobbyButtons() {
   return new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder().setCustomId("mf_join").setLabel("انضمام").setStyle(ButtonStyle.Success),
-    new ButtonBuilder().setCustomId("mf_start").setLabel("بدء الليلة").setStyle(ButtonStyle.Danger)
+    new ButtonBuilder().setCustomId("mf_start").setLabel("بدء اللعبة").setStyle(ButtonStyle.Danger)
   );
 }
 
 function mafiaNightButtons() {
   return new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder().setCustomId("mf_role").setLabel("🎭 دوري وإجراء الليل").setStyle(ButtonStyle.Primary),
-    new ButtonBuilder().setCustomId("mf_resolve").setLabel("☀️ إنهاء الليل (المضيف)").setStyle(ButtonStyle.Secondary)
+    new ButtonBuilder().setCustomId("mf_resolve").setLabel("☀️ إنهاء الليل الآن").setStyle(ButtonStyle.Secondary)
   );
 }
 
@@ -245,24 +402,137 @@ function mafiaDayComponents(g: MafiaGame) {
       .addOptions(alive.map((p) => ({ label: p.user.username.slice(0, 90), value: p.user.id })))
   );
   const endBtn = new ActionRowBuilder<ButtonBuilder>().addComponents(
-    new ButtonBuilder().setCustomId("mf_end_day").setLabel("🌙 إغلاق التصويت (المضيف)").setStyle(ButtonStyle.Danger)
+    new ButtonBuilder().setCustomId("mf_end_day").setLabel("🌙 إغلاق التصويت الآن").setStyle(ButtonStyle.Danger)
   );
   return [menu, endBtn];
 }
 
-// ================= لوحة التحكم الرئيسية =================
+async function resolveNight(channel: TextChannel, g: MafiaGame) {
+  clearMafiaTimer(g);
+  if (!mafiaGames.has(channel.id)) return;
+
+  let msgText = "لم يصب أحد هذه الليلة.";
+  if (g.nightKill && g.nightKill !== g.nightHeal) {
+    const v = g.players.get(g.nightKill);
+    if (v) {
+      v.alive = false;
+      msgText = `خرج <@${v.user.id}> (${roleLabel(v.role)}).`;
+    }
+  } else if (g.nightKill) {
+    msgText = "🩺 أنقذ الطبيب الضحية!";
+  }
+
+  g.nightKill = undefined;
+  g.nightHeal = undefined;
+  g.votes.clear();
+  g.phase = "DAY";
+  g.dayCount += 1;
+
+  await channel
+    .send({
+      embeds: [
+        new EmbedBuilder()
+          .setColor(THEME.colors.gold)
+          .setTitle(`☀️ الصباح ${g.dayCount}`)
+          .setDescription(`${msgText}\nمهلة التصويت: **60 ثانية**.`)
+          .setImage(THEME.bannerUrl),
+      ],
+      components: mafiaDayComponents(g),
+    })
+    .catch(() => null);
+
+  g.timer = setTimeout(() => {
+    void resolveDay(channel, g);
+  }, 60_000);
+}
+
+async function resolveDay(channel: TextChannel, g: MafiaGame) {
+  clearMafiaTimer(g);
+  if (!mafiaGames.has(channel.id)) return;
+
+  const tally = new Map<string, number>();
+  for (const targetId of g.votes.values()) {
+    tally.set(targetId, (tally.get(targetId) ?? 0) + 1);
+  }
+  const top = [...tally.entries()].sort((a, b) => b[1] - a[1])[0];
+  let outcome = "لم يتم استبعاد أحد اليوم.";
+  if (top) {
+    const acc = g.players.get(top[0]);
+    if (acc) {
+      acc.alive = false;
+      outcome = `تم استبعاد <@${acc.user.id}> (${roleLabel(acc.role)}).`;
+    }
+  }
+
+  const alive = [...g.players.values()].filter((p) => p.alive);
+  const mafiaAlive = alive.filter((p) => p.role === "MAFIA").length;
+
+  if (mafiaAlive === 0 || mafiaAlive >= alive.length - mafiaAlive) {
+    const winner = mafiaAlive === 0 ? "TOWN" : "MAFIA";
+    mafiaGames.delete(channel.id);
+
+    for (const p of g.players.values()) {
+      const won = (winner === "MAFIA" && p.role === "MAFIA") || (winner === "TOWN" && p.role !== "MAFIA");
+      rewardPlayer(p.user.id, won ? 350 : 50, won ? 1 : 0, 1);
+    }
+
+    await channel
+      .send({
+        embeds: [
+          new EmbedBuilder()
+            .setColor(winner === "MAFIA" ? THEME.colors.crimson : THEME.colors.royal)
+            .setTitle(winner === "MAFIA" ? "🕶️ انتصار المافيا!" : "🏙️ انتصار المدينة!")
+            .setDescription(`${outcome}\nتم توزيع الجوائز وحفظ الإحصائيات.`)
+            .setImage(THEME.bannerUrl),
+        ],
+      })
+      .catch(() => null);
+    return;
+  }
+
+  g.phase = "NIGHT";
+  g.actedNight.clear();
+
+  await channel
+    .send({
+      embeds: [
+        new EmbedBuilder()
+          .setColor(THEME.colors.obsidian)
+          .setTitle("🌙 حلول الليل")
+          .setDescription(`${outcome}\nاضغط **دوري وإجراء الليل** (يُحسم تلقائيًا خلال **45 ثانية**).`)
+          .setImage(THEME.bannerUrl),
+      ],
+      components: [mafiaNightButtons()],
+    })
+    .catch(() => null);
+
+  g.timer = setTimeout(() => {
+    void resolveNight(channel, g);
+  }, 45_000);
+}
+
+// ================= واجهة العميل =================
+const client = new Client({
+  intents: [
+    GatewayIntentBits.Guilds,
+    GatewayIntentBits.GuildMessages,
+    GatewayIntentBits.MessageContent,
+  ],
+});
+
 function buildArenaEmbed(user: User) {
+  const s = getStats(user.id);
   return new EmbedBuilder()
     .setColor(THEME.colors.neon)
     .setAuthor({ name: THEME.brandName, iconURL: THEME.logoUrl })
     .setTitle(THEME.arenaTitle)
     .setDescription(
       [
-        `مرحبًا <@${user.id}> · رصيدك: **${getCoins(user.id)}** ${THEME.currency} · انتصاراتك: **${wins.get(user.id) ?? 0}**`,
+        `مرحبًا <@${user.id}> · رصيدك: **${s.coins}** ${THEME.currency} · انتصاراتك: **${s.wins}**`,
         "",
-        "• **أسئلة متتالية:** 20 سؤالًا متواصلًا مع نقاط فورية",
-        "• **تخمين جماعي:** أرقام أو كلمات مباشرة في الشات",
-        "• **مافيا:** أدوار وإجراءات مخفية داخل القناة (`Ephemeral`)",
+        "• **أسئلة تلقائية:** 20 سؤالًا متتاليًا بمهلة تلقائية",
+        "• **تخمين جماعي:** أرقام أو كلمات في الشات بمهلة 90 ثانية",
+        "• **مافيا تلقائية:** أدوار داخل القناة + مؤقّتات ليل/نهار",
       ].join("\n")
     )
     .setImage(THEME.bannerUrl)
@@ -273,14 +543,14 @@ function buildArenaEmbed(user: User) {
 
 function buildArenaButtons() {
   return new ActionRowBuilder<ButtonBuilder>().addComponents(
-    new ButtonBuilder().setCustomId("hub_trivia").setLabel("🧠 أسئلة متتالية").setStyle(ButtonStyle.Primary),
-    new ButtonBuilder().setCustomId("hub_guess_num").setLabel("🔢 تخمين رقم").setStyle(ButtonStyle.Success),
-    new ButtonBuilder().setCustomId("hub_guess_word").setLabel("🧩 تخمين كلمة").setStyle(ButtonStyle.Secondary),
-    new ButtonBuilder().setCustomId("hub_mafia").setLabel("🎭 مافيا").setStyle(ButtonStyle.Danger)
+    new ButtonBuilder().setCustomId("hub_trivia").setLabel("🧠 أسئلة").setStyle(ButtonStyle.Primary),
+    new ButtonBuilder().setCustomId("hub_guess_num").setLabel("🔢 رقم").setStyle(ButtonStyle.Success),
+    new ButtonBuilder().setCustomId("hub_guess_word").setLabel("🧩 كلمة").setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId("hub_mafia").setLabel("🎭 مافيا").setStyle(ButtonStyle.Danger),
+    new ButtonBuilder().setCustomId("hub_daily").setLabel("🎁 مكافأة").setStyle(ButtonStyle.Success)
   );
 }
 
-// ================= تسجيل الأوامر (فوري على السيرفر إذا وُجد GUILD_ID) =================
 async function registerCommands() {
   const token = process.env.DISCORD_TOKEN;
   const clientId = process.env.CLIENT_ID;
@@ -292,9 +562,10 @@ async function registerCommands() {
 
   const commands = [
     new SlashCommandBuilder().setName("play").setDescription("فتح لوحة Mjrm Global Arena"),
-    new SlashCommandBuilder().setName("trivia").setDescription("بدء سلسلة أسئلة ثقافية متتالية"),
-    new SlashCommandBuilder().setName("guess").setDescription("بدء لعبة تخمين جماعية"),
-    new SlashCommandBuilder().setName("mafia").setDescription("فتح غرفة مافيا (أدوار داخل القناة)"),
+    new SlashCommandBuilder().setName("trivia").setDescription("بدء سلسلة أسئلة ثقافية تلقائية"),
+    new SlashCommandBuilder().setName("guess").setDescription("بدء لعبة تخمين جماعية تلقائية"),
+    new SlashCommandBuilder().setName("mafia").setDescription("فتح غرفة مافيا تلقائية (داخل القناة)"),
+    new SlashCommandBuilder().setName("daily").setDescription("استلام المكافأة اليومية"),
     new SlashCommandBuilder().setName("top").setDescription("عرض متصدري Mjrm Server"),
   ].map((c) => c.toJSON());
 
@@ -308,7 +579,7 @@ async function registerCommands() {
   }
 }
 
-client.once("ready", async () => {
+client.once("clientReady", async () => {
   await registerCommands();
   console.log(`Mjrm Global Arena Online: ${client.user?.tag}`);
 });
@@ -326,308 +597,297 @@ client.on("messageCreate", async (msg) => {
     if (!Number.isInteger(num)) return;
     const secret = Number(session.secret);
     if (num === secret) {
+      clearTimeout(session.timer);
       guessSessions.delete(msg.channelId);
-      addCoins(msg.author.id, 200);
-      addWin(msg.author.id);
-      await msg.reply(`🎯 <@${msg.author.id}> خمّن الرقم **${secret}** في ${session.attempts} محاولة (+200 ${THEME.currency})`);
+      rewardPlayer(msg.author.id, 220, 1, 1);
+      await msg.reply(`🎯 <@${msg.author.id}> خمّن الرقم **${secret}** في ${session.attempts} محاولة (+220 ${THEME.currency})`);
     } else if (num < secret) {
       await msg.reply("⬆️ أكبر!");
     } else {
       await msg.reply("⬇️ أصغر!");
     }
   } else if (content === session.secret.toLowerCase()) {
+    clearTimeout(session.timer);
     guessSessions.delete(msg.channelId);
-    addCoins(msg.author.id, 250);
-    addWin(msg.author.id);
-    await msg.reply(`✨ <@${msg.author.id}> حلّ الكلمة **${session.secret}** (+250 ${THEME.currency})`);
+    rewardPlayer(msg.author.id, 260, 1, 1);
+    await msg.reply(`✨ <@${msg.author.id}> حلّ الكلمة **${session.secret}** (+260 ${THEME.currency})`);
   }
 });
+
+async function handleDaily(userId: string) {
+  const s = getStats(userId);
+  const now = Date.now();
+  const dayMs = 24 * 60 * 60 * 1000;
+  if (now - s.lastDaily < dayMs) {
+    const remMin = Math.ceil((dayMs - (now - s.lastDaily)) / 60_000);
+    return `⏳ المكافأة اليومية متاحة بعد **${remMin}** دقيقة.`;
+  }
+  s.lastDaily = now;
+  rewardPlayer(userId, 250, 0, 0);
+  return `🎁 تم إضافة **+250** ${THEME.currency} إلى رصيدك!`;
+}
 
 client.on("interactionCreate", async (interaction: Interaction) => {
-  if (interaction.isChatInputCommand()) {
-    if (interaction.commandName === "play") {
-      await interaction.reply({ embeds: [buildArenaEmbed(interaction.user)], components: [buildArenaButtons()] });
-      return;
-    }
-
-    if (interaction.commandName === "trivia") {
-      const session: TriviaSession = {
-        channelId: interaction.channelId,
-        hostId: interaction.user.id,
-        queue: shuffle(TRIVIA_BANK),
-        index: 0,
-        scores: new Map(),
-        answeredThisRound: new Set(),
-        active: true,
-      };
-      triviaSessions.set(interaction.channelId, session);
-      await interaction.reply({ embeds: [buildTriviaEmbed(session)], components: [buildTriviaButtons(session)] });
-      return;
-    }
-
-    if (interaction.commandName === "guess") {
-      const isNum = Math.random() < 0.5;
-      if (isNum) {
-        const secret = String(Math.floor(Math.random() * 100) + 1);
-        guessSessions.set(interaction.channelId, { channelId: interaction.channelId, mode: "NUMBER", secret, hint: "1 - 100", attempts: 0 });
+  try {
+    if (interaction.isChatInputCommand()) {
+      const ch = interaction.channel as TextChannel;
+      if (interaction.commandName === "play") {
+        await interaction.reply({ embeds: [buildArenaEmbed(interaction.user)], components: [buildArenaButtons()] });
+        return;
+      }
+      if (interaction.commandName === "daily") {
+        await interaction.reply({ content: await handleDaily(interaction.user.id), flags: MessageFlags.Ephemeral });
+        return;
+      }
+      if (interaction.commandName === "top") {
+        const top = Object.entries(state.players)
+          .sort((a, b) => b[1].coins - a[1].coins)
+          .slice(0, 10);
         await interaction.reply({
-          embeds: [new EmbedBuilder().setColor(THEME.colors.gold).setTitle("🔢 تخمين رقم جماعي").setDescription("اكتب رقمًا بين **1 و 100** في الشات!").setImage(THEME.bannerUrl)],
+          embeds: [
+            new EmbedBuilder()
+              .setColor(THEME.colors.gold)
+              .setAuthor({ name: THEME.brandName, iconURL: THEME.logoUrl })
+              .setTitle("🏆 متصدرو Mjrm Server")
+              .setDescription(
+                top.length
+                  ? top.map(([id, s], i) => `**${i + 1}.** <@${id}> — **${s.coins}** ${THEME.currency} · ${s.wins} فوز`).join("\n")
+                  : "لا توجد بيانات بعد."
+              )
+              .setThumbnail(THEME.logoUrl)
+              .setFooter({ text: THEME.footer }),
+          ],
         });
-      } else {
-        const p = WORD_PUZZLES[Math.floor(Math.random() * WORD_PUZZLES.length)];
-        guessSessions.set(interaction.channelId, { channelId: interaction.channelId, mode: "WORD", secret: p.word, hint: p.hint, attempts: 0 });
-        await interaction.reply({
-          embeds: [new EmbedBuilder().setColor(THEME.colors.gold).setTitle("🧩 تخمين كلمة جماعي").setDescription(`التلميح: **${p.hint}**\nاكتب الكلمة في الشات!`).setImage(THEME.bannerUrl)],
-        });
-      }
-      return;
-    }
-
-    if (interaction.commandName === "mafia") {
-      if (mafiaGames.has(interaction.channelId)) {
-        await interaction.reply({ content: "توجد جولة مافيا نشطة في هذه القناة.", flags: MessageFlags.Ephemeral });
         return;
       }
-      const g: MafiaGame = {
-        channelId: interaction.channelId,
-        hostId: interaction.user.id,
-        phase: "LOBBY",
-        dayCount: 0,
-        players: new Map([[interaction.user.id, { user: interaction.user, role: "CITIZEN", alive: true }]]),
-        actedNight: new Set(),
-        votes: new Map(),
-      };
-      mafiaGames.set(interaction.channelId, g);
-      await interaction.reply({ embeds: [mafiaLobbyEmbed(g)], components: [mafiaLobbyButtons()] });
-      return;
-    }
-
-    if (interaction.commandName === "top") {
-      const top = [...coins.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10);
-      await interaction.reply({
-        embeds: [
-          new EmbedBuilder()
-            .setColor(THEME.colors.gold)
-            .setAuthor({ name: THEME.brandName, iconURL: THEME.logoUrl })
-            .setTitle("🏆 متصدرو Mjrm Server")
-            .setDescription(
-              top.length
-                ? top.map(([id, c], i) => `**${i + 1}.** <@${id}> — **${c}** ${THEME.currency} · ${wins.get(id) ?? 0} فوز`).join("\n")
-                : "لا توجد بيانات بعد."
-            )
-            .setThumbnail(THEME.logoUrl)
-            .setFooter({ text: THEME.footer }),
-        ],
-      });
-    }
-  }
-
-  if (interaction.isButton()) {
-    if (interaction.customId === "hub_trivia") {
-      const session: TriviaSession = {
-        channelId: interaction.channelId,
-        hostId: interaction.user.id,
-        queue: shuffle(TRIVIA_BANK),
-        index: 0,
-        scores: new Map(),
-        answeredThisRound: new Set(),
-        active: true,
-      };
-      triviaSessions.set(interaction.channelId, session);
-      await interaction.reply({ embeds: [buildTriviaEmbed(session)], components: [buildTriviaButtons(session)] });
-      return;
-    }
-
-    if (interaction.customId === "hub_guess_num") {
-      const secret = String(Math.floor(Math.random() * 100) + 1);
-      guessSessions.set(interaction.channelId, { channelId: interaction.channelId, mode: "NUMBER", secret, hint: "1 - 100", attempts: 0 });
-      await interaction.reply("🔢 ابدأ التخمين: رقم بين **1 و 100** في الشات!");
-      return;
-    }
-
-    if (interaction.customId === "hub_guess_word") {
-      const p = WORD_PUZZLES[Math.floor(Math.random() * WORD_PUZZLES.length)];
-      guessSessions.set(interaction.channelId, { channelId: interaction.channelId, mode: "WORD", secret: p.word, hint: p.hint, attempts: 0 });
-      await interaction.reply(`🧩 التلميح: **${p.hint}** — اكتب الكلمة في الشات!`);
-      return;
-    }
-
-    if (interaction.customId === "hub_mafia") {
-      if (mafiaGames.has(interaction.channelId)) {
-        await interaction.reply({ content: "جولة مافيا شغالة بالفعل.", flags: MessageFlags.Ephemeral });
+      if (interaction.commandName === "trivia") {
+        await interaction.deferReply();
+        await startTriviaInChannel(ch);
+        await interaction.deleteReply().catch(() => null);
         return;
       }
-      const g: MafiaGame = {
-        channelId: interaction.channelId,
-        hostId: interaction.user.id,
-        phase: "LOBBY",
-        dayCount: 0,
-        players: new Map([[interaction.user.id, { user: interaction.user, role: "CITIZEN", alive: true }]]),
-        actedNight: new Set(),
-        votes: new Map(),
-      };
-      mafiaGames.set(interaction.channelId, g);
-      await interaction.reply({ embeds: [mafiaLobbyEmbed(g)], components: [mafiaLobbyButtons()] });
-      return;
-    }
-
-    if (interaction.customId.startsWith("tr_ans_")) {
-      const session = triviaSessions.get(interaction.channelId);
-      if (!session || !session.active) return;
-
-      const picked = Number(interaction.customId.replace("tr_ans_", ""));
-      const item = session.queue[session.index];
-
-      if (session.answeredThisRound.has(interaction.user.id)) {
-        await interaction.reply({ content: "أجبت على هذا السؤال بالفعل.", flags: MessageFlags.Ephemeral });
+      if (interaction.commandName === "guess") {
+        await interaction.deferReply();
+        await startGuessInChannel(ch);
+        await interaction.deleteReply().catch(() => null);
         return;
       }
-      session.answeredThisRound.add(interaction.user.id);
-
-      if (picked === item.answerIndex) {
-        if (!session.roundWinnerId) {
-          session.roundWinnerId = interaction.user.id;
-          session.scores.set(interaction.user.id, (session.scores.get(interaction.user.id) ?? 0) + 1);
-          await interaction.reply(`✅ إجابة صحيحة من <@${interaction.user.id}>! السؤال التالي...`);
-          session.index += 1;
-          const ch = interaction.channel as TextChannel;
-          setTimeout(() => sendNextTrivia(ch, session), 1600);
+      if (interaction.commandName === "mafia") {
+        if (mafiaGames.has(interaction.channelId)) {
+          await interaction.reply({ content: "توجد جولة مافيا نشطة في هذه القناة.", flags: MessageFlags.Ephemeral });
+          return;
         }
-      } else {
-        await interaction.reply({ content: "❌ إجابة خاطئة، حاول في السؤال التالي.", flags: MessageFlags.Ephemeral });
+        const g: MafiaGame = {
+          channelId: interaction.channelId,
+          hostId: interaction.user.id,
+          phase: "LOBBY",
+          dayCount: 0,
+          players: new Map([[interaction.user.id, { user: interaction.user, role: "CITIZEN", alive: true }]]),
+          actedNight: new Set(),
+          votes: new Map(),
+        };
+        mafiaGames.set(interaction.channelId, g);
+        await interaction.reply({ embeds: [mafiaLobbyEmbed(g)], components: [mafiaLobbyButtons()] });
       }
       return;
     }
 
-    const g = mafiaGames.get(interaction.channelId);
-    if (!g) return;
-
-    if (interaction.customId === "mf_join") {
-      g.players.set(interaction.user.id, { user: interaction.user, role: "CITIZEN", alive: true });
-      await interaction.update({ embeds: [mafiaLobbyEmbed(g)], components: [mafiaLobbyButtons()] });
-    } else if (interaction.customId === "mf_start") {
-      if (interaction.user.id !== g.hostId || g.players.size < 4) {
-        await interaction.reply({ content: "يلزم المضيف و4 لاعبين على الأقل.", flags: MessageFlags.Ephemeral });
-        return;
-      }
-      const list = shuffle([...g.players.values()]);
-      const mafiaCount = Math.max(1, Math.floor(list.length / 3));
-      list.forEach((p, i) => {
-        p.role = i < mafiaCount ? "MAFIA" : i === mafiaCount ? "DOCTOR" : i === mafiaCount + 1 && list.length >= 5 ? "DETECTIVE" : "CITIZEN";
-      });
-      g.phase = "NIGHT";
-      g.actedNight.clear();
-      await interaction.update({
-        embeds: [new EmbedBuilder().setColor(THEME.colors.obsidian).setTitle("🌙 الليلة الأولى").setDescription("اضغط **دوري وإجراء الليل** داخل القناة (مخفي لك وحدك).").setImage(THEME.bannerUrl)],
-        components: [mafiaNightButtons()],
-      });
-    } else if (interaction.customId === "mf_role") {
-      const p = g.players.get(interaction.user.id);
-      if (!p || !p.alive || g.phase !== "NIGHT") {
-        await interaction.reply({ content: "لست حيًا في الليلة الحالية.", flags: MessageFlags.Ephemeral });
-        return;
-      }
-      if (p.role === "CITIZEN") {
-        await interaction.reply({ content: "🏙️ دورك مواطن — لا يوجد إجراء ليلي.", flags: MessageFlags.Ephemeral });
-        return;
-      }
-      const targets = [...g.players.values()].filter((x) => x.alive && (p.role === "DOCTOR" || x.user.id !== interaction.user.id));
-      const menu = new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
-        new StringSelectMenuBuilder()
-          .setCustomId(p.role === "MAFIA" ? "mf_kill" : p.role === "DOCTOR" ? "mf_heal" : "mf_inspect")
-          .setPlaceholder("اختر هدفك...")
-          .addOptions(targets.map((t) => ({ label: t.user.username.slice(0, 90), value: t.user.id })))
-      );
-      await interaction.reply({ content: `دورك: **${roleLabel(p.role)}**`, components: [menu], flags: MessageFlags.Ephemeral });
-    } else if (interaction.customId === "mf_resolve") {
-      if (interaction.user.id !== g.hostId) {
-        await interaction.reply({ content: "للمضيف فقط.", flags: MessageFlags.Ephemeral });
-        return;
-      }
-      let msgText = "لم يصب أحد هذه الليلة.";
-      if (g.nightKill && g.nightKill !== g.nightHeal) {
-        const v = g.players.get(g.nightKill);
-        if (v) { v.alive = false; msgText = `خرج <@${v.user.id}> (${roleLabel(v.role)}).`; }
-      } else if (g.nightKill) {
-        msgText = "🩺 أنقذ الطبيب الضحية!";
-      }
-      g.nightKill = undefined;
-      g.nightHeal = undefined;
-      g.votes.clear();
-      g.phase = "DAY";
-      g.dayCount += 1;
-      await interaction.update({
-        embeds: [new EmbedBuilder().setColor(THEME.colors.gold).setTitle(`☀️ الصباح ${g.dayCount}`).setDescription(msgText).setImage(THEME.bannerUrl)],
-        components: mafiaDayComponents(g),
-      });
-    } else if (interaction.customId === "mf_end_day") {
-      if (interaction.user.id !== g.hostId) {
-        await interaction.reply({ content: "للمضيف فقط.", flags: MessageFlags.Ephemeral });
-        return;
-      }
-      const tally = new Map<string, number>();
-      for (const targetId of g.votes.values()) tally.set(targetId, (tally.get(targetId) ?? 0) + 1);
-      const top = [...tally.entries()].sort((a, b) => b[1] - a[1])[0];
-      let outcome = "لم يتم استبعاد أحد اليوم.";
-      if (top) {
-        const acc = g.players.get(top[0]);
-        if (acc) { acc.alive = false; outcome = `تم استبعاد <@${acc.user.id}> (${roleLabel(acc.role)}).`; }
-      }
-      const alive = [...g.players.values()].filter((p) => p.alive);
-      const mafiaAlive = alive.filter((p) => p.role === "MAFIA").length;
-      if (mafiaAlive === 0 || mafiaAlive >= alive.length - mafiaAlive) {
-        const winner = mafiaAlive === 0 ? "TOWN" : "MAFIA";
-        mafiaGames.delete(interaction.channelId);
-        for (const p of g.players.values()) {
-          if ((winner === "MAFIA" && p.role === "MAFIA") || (winner === "TOWN" && p.role !== "MAFIA")) {
-            addCoins(p.user.id, 300);
-            addWin(p.user.id);
-          }
-        }
-        await interaction.update({
-          embeds: [new EmbedBuilder().setColor(winner === "MAFIA" ? THEME.colors.crimson : THEME.colors.royal).setTitle(winner === "MAFIA" ? "🕶️ انتصار المافيا!" : "🏙️ انتصار المدينة!").setDescription(`${outcome}\n+300 ${THEME.currency} للفائزين.`).setImage(THEME.bannerUrl)],
-          components: [],
-        });
-        return;
-      }
-      g.phase = "NIGHT";
-      g.actedNight.clear();
-      await interaction.update({
-        embeds: [new EmbedBuilder().setColor(THEME.colors.obsidian).setTitle("🌙 حلول الليل").setDescription(`${outcome}\nاضغط **دوري وإجراء الليل**.`).setImage(THEME.bannerUrl)],
-        components: [mafiaNightButtons()],
-      });
-    }
-  }
-
-  if (interaction.isStringSelectMenu()) {
-    const g = mafiaGames.get(interaction.channelId);
-    if (!g) return;
-
-    if (interaction.customId === "mf_vote") {
-      const voter = g.players.get(interaction.user.id);
-      if (!voter?.alive || g.phase !== "DAY") {
-        await interaction.reply({ content: "لا يمكنك التصويت الآن.", flags: MessageFlags.Ephemeral });
-        return;
-      }
-      g.votes.set(interaction.user.id, interaction.values[0]);
-      await interaction.reply({ content: `🗳️ تم تسجيل صوتك ضد <@${interaction.values[0]}>.`, flags: MessageFlags.Ephemeral });
+    if (interaction.isButton()) {
+      await handleButton(interaction);
       return;
     }
 
-    if (g.actedNight.has(interaction.user.id)) return;
-    g.actedNight.add(interaction.user.id);
-
-    if (interaction.customId === "mf_kill") {
-      g.nightKill = interaction.values[0];
-      await interaction.reply({ content: `🕶️ تم تسجيل الهدف: <@${interaction.values[0]}>`, flags: MessageFlags.Ephemeral });
-    } else if (interaction.customId === "mf_heal") {
-      g.nightHeal = interaction.values[0];
-      await interaction.reply({ content: `🩺 تم تسجيل الحماية: <@${interaction.values[0]}>`, flags: MessageFlags.Ephemeral });
-    } else if (interaction.customId === "mf_inspect") {
-      const t = g.players.get(interaction.values[0]);
-      await interaction.reply({ content: t ? `🕵️ ${t.user.username}: ${roleLabel(t.role)}` : "غير متاح", flags: MessageFlags.Ephemeral });
+    if (interaction.isStringSelectMenu()) {
+      await handleSelect(interaction);
     }
+  } catch (err) {
+    console.error("Interaction error:", err);
   }
 });
+
+async function handleButton(interaction: ButtonInteraction) {
+  const ch = interaction.channel as TextChannel;
+
+  if (interaction.customId === "hub_daily") {
+    await interaction.reply({ content: await handleDaily(interaction.user.id), flags: MessageFlags.Ephemeral });
+    return;
+  }
+  if (interaction.customId === "hub_trivia") {
+    await interaction.deferReply();
+    await startTriviaInChannel(ch);
+    await interaction.deleteReply().catch(() => null);
+    return;
+  }
+  if (interaction.customId === "hub_guess_num") {
+    await interaction.deferReply();
+    await startGuessInChannel(ch, "NUMBER");
+    await interaction.deleteReply().catch(() => null);
+    return;
+  }
+  if (interaction.customId === "hub_guess_word") {
+    await interaction.deferReply();
+    await startGuessInChannel(ch, "WORD");
+    await interaction.deleteReply().catch(() => null);
+    return;
+  }
+  if (interaction.customId === "hub_mafia") {
+    if (mafiaGames.has(interaction.channelId)) {
+      await interaction.reply({ content: "جولة مافيا شغالة بالفعل.", flags: MessageFlags.Ephemeral });
+      return;
+    }
+    const g: MafiaGame = {
+      channelId: interaction.channelId,
+      hostId: interaction.user.id,
+      phase: "LOBBY",
+      dayCount: 0,
+      players: new Map([[interaction.user.id, { user: interaction.user, role: "CITIZEN", alive: true }]]),
+      actedNight: new Set(),
+      votes: new Map(),
+    };
+    mafiaGames.set(interaction.channelId, g);
+    await interaction.reply({ embeds: [mafiaLobbyEmbed(g)], components: [mafiaLobbyButtons()] });
+    return;
+  }
+
+  if (interaction.customId.startsWith("tr_ans_")) {
+    const session = triviaSessions.get(interaction.channelId);
+    if (!session || !session.active) return;
+
+    const picked = Number(interaction.customId.replace("tr_ans_", ""));
+    const item = session.queue[session.index];
+    if (!item) return;
+
+    session.participants.add(interaction.user.id);
+    if (session.answeredThisRound.has(interaction.user.id)) {
+      await interaction.reply({ content: "أجبت على هذا السؤال بالفعل.", flags: MessageFlags.Ephemeral });
+      return;
+    }
+    session.answeredThisRound.add(interaction.user.id);
+
+    if (picked === item.answerIndex) {
+      if (!session.roundWinnerId) {
+        clearTriviaTimer(session);
+        session.roundWinnerId = interaction.user.id;
+        session.scores.set(interaction.user.id, (session.scores.get(interaction.user.id) ?? 0) + 1);
+        await interaction.reply(`✅ إجابة صحيحة من <@${interaction.user.id}>! السؤال التالي...`);
+        session.index += 1;
+        session.timer = setTimeout(() => {
+          void sendTriviaRound(ch, session);
+        }, 1500);
+      }
+    } else {
+      await interaction.reply({ content: "❌ إجابة خاطئة، حاول في السؤال التالي.", flags: MessageFlags.Ephemeral });
+    }
+    return;
+  }
+
+  const g = mafiaGames.get(interaction.channelId);
+  if (!g) return;
+
+  if (interaction.customId === "mf_join") {
+    g.players.set(interaction.user.id, { user: interaction.user, role: "CITIZEN", alive: true });
+    await interaction.update({ embeds: [mafiaLobbyEmbed(g)], components: [mafiaLobbyButtons()] });
+  } else if (interaction.customId === "mf_start") {
+    if (interaction.user.id !== g.hostId || g.players.size < 4) {
+      await interaction.reply({ content: "يلزم المضيف و4 لاعبين على الأقل.", flags: MessageFlags.Ephemeral });
+      return;
+    }
+    const list = shuffle([...g.players.values()]);
+    const mafiaCount = Math.max(1, Math.floor(list.length / 3));
+    list.forEach((p, i) => {
+      p.role =
+        i < mafiaCount
+          ? "MAFIA"
+          : i === mafiaCount
+          ? "DOCTOR"
+          : i === mafiaCount + 1 && list.length >= 5
+          ? "DETECTIVE"
+          : "CITIZEN";
+    });
+    g.phase = "NIGHT";
+    g.actedNight.clear();
+    await interaction.update({
+      embeds: [
+        new EmbedBuilder()
+          .setColor(THEME.colors.obsidian)
+          .setTitle("🌙 الليلة الأولى")
+          .setDescription("اضغط **دوري وإجراء الليل** داخل القناة (تُحسم تلقائيًا خلال **45 ثانية**).")
+          .setImage(THEME.bannerUrl),
+      ],
+      components: [mafiaNightButtons()],
+    });
+    clearMafiaTimer(g);
+    g.timer = setTimeout(() => {
+      void resolveNight(ch, g);
+    }, 45_000);
+  } else if (interaction.customId === "mf_role") {
+    const p = g.players.get(interaction.user.id);
+    if (!p || !p.alive || g.phase !== "NIGHT") {
+      await interaction.reply({ content: "لست حيًا في الليلة الحالية.", flags: MessageFlags.Ephemeral });
+      return;
+    }
+    if (p.role === "CITIZEN") {
+      await interaction.reply({ content: "🏙️ دورك مواطن — لا يوجد إجراء ليلي.", flags: MessageFlags.Ephemeral });
+      return;
+    }
+    const targets = [...g.players.values()].filter(
+      (x) => x.alive && (p.role === "DOCTOR" || x.user.id !== interaction.user.id)
+    );
+    const menu = new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
+      new StringSelectMenuBuilder()
+        .setCustomId(p.role === "MAFIA" ? "mf_kill" : p.role === "DOCTOR" ? "mf_heal" : "mf_inspect")
+        .setPlaceholder("اختر هدفك...")
+        .addOptions(targets.map((t) => ({ label: t.user.username.slice(0, 90), value: t.user.id })))
+    );
+    await interaction.reply({ content: `دورك: **${roleLabel(p.role)}**`, components: [menu], flags: MessageFlags.Ephemeral });
+  } else if (interaction.customId === "mf_resolve") {
+    if (interaction.user.id !== g.hostId) {
+      await interaction.reply({ content: "للمضيف فقط.", flags: MessageFlags.Ephemeral });
+      return;
+    }
+    await interaction.deferUpdate();
+    await resolveNight(ch, g);
+  } else if (interaction.customId === "mf_end_day") {
+    if (interaction.user.id !== g.hostId) {
+      await interaction.reply({ content: "للمضيف فقط.", flags: MessageFlags.Ephemeral });
+      return;
+    }
+    await interaction.deferUpdate();
+    await resolveDay(ch, g);
+  }
+}
+
+async function handleSelect(interaction: StringSelectMenuInteraction) {
+  const g = mafiaGames.get(interaction.channelId);
+  if (!g) return;
+
+  if (interaction.customId === "mf_vote") {
+    const voter = g.players.get(interaction.user.id);
+    if (!voter?.alive || g.phase !== "DAY") {
+      await interaction.reply({ content: "لا يمكنك التصويت الآن.", flags: MessageFlags.Ephemeral });
+      return;
+    }
+    g.votes.set(interaction.user.id, interaction.values[0]);
+    await interaction.reply({ content: `🗳️ تم تسجيل صوتك ضد <@${interaction.values[0]}>.`, flags: MessageFlags.Ephemeral });
+    return;
+  }
+
+  if (g.actedNight.has(interaction.user.id)) {
+    await interaction.reply({ content: "سجّلت إجراءك لهذه الليلة بالفعل.", flags: MessageFlags.Ephemeral });
+    return;
+  }
+  g.actedNight.add(interaction.user.id);
+
+  if (interaction.customId === "mf_kill") {
+    g.nightKill = interaction.values[0];
+    await interaction.reply({ content: `🕶️ تم تسجيل الهدف: <@${interaction.values[0]}>`, flags: MessageFlags.Ephemeral });
+  } else if (interaction.customId === "mf_heal") {
+    g.nightHeal = interaction.values[0];
+    await interaction.reply({ content: `🩺 تم تسجيل الحماية: <@${interaction.values[0]}>`, flags: MessageFlags.Ephemeral });
+  } else if (interaction.customId === "mf_inspect") {
+    const t = g.players.get(interaction.values[0]);
+    await interaction.reply({ content: t ? `🕵️ ${t.user.username}: ${roleLabel(t.role)}` : "غير متاح", flags: MessageFlags.Ephemeral });
+  }
+}
 
 client.login(process.env.DISCORD_TOKEN);
