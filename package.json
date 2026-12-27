@@ -1,6 +1,6 @@
 {
-  "name": "mjrm-global-hub",
-  "version": "3.0.0",
+  "name": "mjrm-global-arena",
+  "version": "4.0.0",
   "main": "dist/index.js",
   "scripts": {
     "build": "tsc",
