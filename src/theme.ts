@@ -13,6 +13,6 @@ export const THEME = {
     "https://images.unsplash.com/photo-1542751371-adc38448a05e?auto=format&fit=crop&w=1400&q=85",
   logoUrl:
     "https://images.unsplash.com/photo-1614680376593-902f74cf0d41?auto=format&fit=crop&w=512&q=85",
-  footer: "Mjrm Server • Global Arena • واجهة تفاعلية",
+  footer: "Mjrm Server • Global Arena • نظام تلقائي متكامل",
   currency: "💎",
 };
