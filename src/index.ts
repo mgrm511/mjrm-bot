@@ -374,15 +374,7 @@ const client = new Client({
   intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers],
 });
 
-async function registerCommands() {
-  const token = process.env.DISCORD_TOKEN;
-  const clientId = process.env.CLIENT_ID;
-  const guildId = process.env.GUILD_ID;
-  if (!token || !clientId) {
-    console.warn("Missing DISCORD_TOKEN or CLIENT_ID");
-    return;
-  }
-
+async function registerCommands(token: string, botId: string) {
   const commands = [
     new SlashCommandBuilder().setName("mafia").setDescription("فتح غرفة لعبة المافيا التلقائية"),
     new SlashCommandBuilder().setName("mafia_stop").setDescription("إيقاف جولة المافيا الحالية (للمضيف)"),
@@ -391,17 +383,20 @@ async function registerCommands() {
   ].map((c) => c.toJSON());
 
   const rest = new REST({ version: "10" }).setToken(token);
-  if (guildId) {
-    await rest.put(Routes.applicationGuildCommands(clientId, guildId), { body: commands });
-    console.log(`Slash commands registered to guild ${guildId}`);
-  } else {
-    await rest.put(Routes.applicationCommands(clientId), { body: commands });
-    console.log("Slash commands registered globally");
+  await rest.put(Routes.applicationCommands(botId), { body: commands });
+
+  for (const guild of client.guilds.cache.values()) {
+    await rest.put(Routes.applicationGuildCommands(botId, guild.id), { body: commands }).catch(() => null);
   }
+  console.log("Slash commands registered automatically using bot ID");
 }
 
 client.once("clientReady", async () => {
-  await registerCommands();
+  const token = process.env.DISCORD_TOKEN;
+  const botId = client.user?.id;
+  if (token && botId) {
+    await registerCommands(token, botId).catch((err) => console.error("Register error:", err));
+  }
   console.log(`Mjrm Mafia & Welcome Online: ${client.user?.tag}`);
 });
 
