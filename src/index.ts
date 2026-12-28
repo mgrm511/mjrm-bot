@@ -26,6 +26,16 @@ import {
 import play from "play-dl";
 import "dotenv/config";
 
+// ================= إعدادات الترحيب =================
+const WELCOME_CHANNEL_ID = process.env.WELCOME_CHANNEL_ID ?? "";
+const WELCOME_BANNER_URL =
+  process.env.WELCOME_BANNER_URL ??
+  "https://images.unsplash.com/photo-1542751371-adc38448a05e?auto=format&fit=crop&w=1400&q=85";
+const SERVER_LOGO_URL =
+  process.env.SERVER_LOGO_URL ??
+  "https://images.unsplash.com/photo-1614680376593-902f74cf0d41?auto=format&fit=crop&w=512&q=85";
+
+// ================= إدارة قوائم الموسيقى =================
 interface Track {
   title: string;
   url: string;
@@ -44,7 +54,11 @@ interface GuildMusicQueue {
 const queues = new Map<string, GuildMusicQueue>();
 
 const client = new Client({
-  intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildVoiceStates],
+  intents: [
+    GatewayIntentBits.Guilds,
+    GatewayIntentBits.GuildMembers,
+    GatewayIntentBits.GuildVoiceStates,
+  ],
 });
 
 async function createStreamResource(url: string): Promise<AudioResource | null> {
@@ -71,7 +85,9 @@ async function playNext(guildId: string) {
   if (!resource) {
     const ch = client.channels.cache.get(q.textChannelId) as TextChannel | undefined;
     if (ch) {
-      await ch.send(`⚠️ تعذّر تشغيل **${next.title}** (قد يكون رابط يوتيوب مقيدًا أو محجوبًا على الخادم).`).catch(() => null);
+      await ch
+        .send(`⚠️ تعذّر تشغيل **${next.title}** (قد يكون رابط يوتيوب مقيدًا أو محجوبًا على الخادم).`)
+        .catch(() => null);
     }
     await playNext(guildId);
     return;
@@ -93,8 +109,12 @@ async function playNext(guildId: string) {
         embeds: [
           new EmbedBuilder()
             .setColor(0x111318)
+            .setAuthor({ name: "Mjrm Server", iconURL: SERVER_LOGO_URL })
             .setTitle("🎧 جاري التشغيل الآن")
-            .setDescription(`**[${next.title}](${next.url})**\nالمدة: \`${next.duration}\` · طلبها: <@${next.requestedBy}>`)
+            .setDescription(
+              `**[${next.title}](${next.url})**\nالمدة: \`${next.duration}\` · طلبها: <@${next.requestedBy}>`
+            )
+            .setFooter({ text: "Mjrm Voice Music" }),
         ],
         components: [row],
       })
@@ -102,17 +122,23 @@ async function playNext(guildId: string) {
   }
 }
 
+// ================= تسجيل أوامر السلاش =================
 async function registerCommands() {
   const token = process.env.DISCORD_TOKEN;
   const clientId = process.env.CLIENT_ID;
   const guildId = process.env.GUILD_ID;
-  if (!token || !clientId) return;
+  if (!token || !clientId) {
+    console.warn("Missing DISCORD_TOKEN or CLIENT_ID");
+    return;
+  }
 
   const commands = [
     new SlashCommandBuilder()
       .setName("play")
       .setDescription("تشغيل مقطع أو بحث من يوتيوب في الروم الصوتي")
-      .addStringOption((o) => o.setName("query").setDescription("رابط يوتيوب أو اسم المقطع").setRequired(true)),
+      .addStringOption((o) =>
+        o.setName("query").setDescription("رابط يوتيوب أو اسم المقطع").setRequired(true)
+      ),
     new SlashCommandBuilder().setName("skip").setDescription("تخطي المقطع الحالي"),
     new SlashCommandBuilder().setName("stop").setDescription("إيقاف التشغيل ومغادرة الروم الصوتي"),
     new SlashCommandBuilder().setName("queue").setDescription("عرض قائمة الانتظار"),
@@ -121,16 +147,49 @@ async function registerCommands() {
   const rest = new REST({ version: "10" }).setToken(token);
   if (guildId) {
     await rest.put(Routes.applicationGuildCommands(clientId, guildId), { body: commands });
+    console.log(`Slash commands registered to guild ${guildId}`);
   } else {
     await rest.put(Routes.applicationCommands(clientId), { body: commands });
+    console.log("Slash commands registered globally");
   }
 }
 
 client.once("clientReady", async () => {
   await registerCommands();
-  console.log(`Mjrm Voice Music Online: ${client.user?.tag}`);
+  console.log(`Mjrm Voice Music & Welcome Online: ${client.user?.tag}`);
 });
 
+// ================= حدث الترحيب التلقائي =================
+client.on("guildMemberAdd", async (member) => {
+  if (!WELCOME_CHANNEL_ID) return;
+
+  const channel = member.guild.channels.cache.get(WELCOME_CHANNEL_ID) as TextChannel | undefined;
+  if (!channel) return;
+
+  const avatarUrl = member.user.displayAvatarURL({ extension: "png", size: 512 });
+
+  const embed = new EmbedBuilder()
+    .setColor(0x5865f2)
+    .setAuthor({ name: "Mjrm Server", iconURL: SERVER_LOGO_URL })
+    .setTitle("أهلًا وسهلًا بك في Mjrm Server")
+    .setDescription(
+      [
+        `مرحبًا <@${member.id}>، نوّرت السيرفر!`,
+        `العضو رقم: **#${member.guild.memberCount}**`,
+        "نتمنى لك أوقاتًا ممتعة في الرومات الصوتية والفعاليات.",
+      ].join("\n")
+    )
+    .setThumbnail(avatarUrl)
+    .setImage(WELCOME_BANNER_URL)
+    .setFooter({ text: "Mjrm Server • أهلاً وسهلاً" })
+    .setTimestamp();
+
+  await channel
+    .send({ content: `أهلًا وسهلًا <@${member.id}>!`, embeds: [embed] })
+    .catch(() => null);
+});
+
+// ================= التفاعلات (الأوامر والأزرار) =================
 client.on("interactionCreate", async (interaction: Interaction) => {
   if (interaction.isButton()) {
     const guildId = interaction.guildId;
@@ -255,8 +314,12 @@ client.on("interactionCreate", async (interaction: Interaction) => {
     queues.delete(interaction.guild.id);
     await interaction.reply("⏹️ تم إيقاف الموسيقى ومغادرة الروم.");
   } else if (interaction.commandName === "queue") {
-    const list = q.tracks.map((t, i) => `**${i + 1}.** ${t.title} (\`${t.duration}\`)`).join("\n") || "القائمة فارغة.";
-    await interaction.reply({ embeds: [new EmbedBuilder().setColor(0x5865f2).setTitle("📜 قائمة الانتظار").setDescription(list)] });
+    const list =
+      q.tracks.map((t, i) => `**${i + 1}.** ${t.title} (\`${t.duration}\`)`).join("\n") ||
+      "القائمة فارغة.";
+    await interaction.reply({
+      embeds: [new EmbedBuilder().setColor(0x5865f2).setTitle("📜 قائمة الانتظار").setDescription(list)],
+    });
   }
 });
 
